@@ -1,0 +1,11 @@
+.DS_Store
+node_modules/
+.env
+.env.*
+!.env.example
+.hscli/
+hubspot.config.yml
+hubspot.config.yaml
+.hsaccount
+proxy-server/.env
+*.sqlite*

@@ -1,0 +1,56 @@
+# pmorix HubSpot workspace
+
+Use `src/cms/` for the theme and `src/app/` for private app metadata.
+Replace YOUR_ACCOUNT_ID with your HubSpot account ID. Confirm the intended test account before writes. Keep personal access keys in the CLI's user configuration outside this workspace.
+
+## Read-only checks
+
+```sh
+hs account list
+hs cms list @hubspot --account YOUR_ACCOUNT_ID
+codex mcp get hubspot-dev
+```
+
+The CMS check lists built-in assets. During setup, listing the root directory returned HTTP 404, so custom assets remain unverified.
+
+If the CLI has no account, run `hs account auth --account YOUR_ACCOUNT_ID --name pmorix --default` in Terminal and follow HubSpot's instructions.
+
+The HubSpot connection in chat handles CRM requests. The local hubspot-dev MCP server uses the CLI for developer tasks. Open a fresh Codex session if the server isn't visible after setup.
+
+## Phase 2 local setup
+
+Use Node 22.13+ and a recent HubSpot CLI. The active source directories are `src/app` and `src/cms`. From the project root, run the following commands.
+
+```sh
+npm --prefix proxy-server ci
+npm --prefix proxy-server test
+npm --prefix proxy-server run plan
+hs project validate
+npm --prefix proxy-server start
+```
+
+Check [local health](http://localhost:3000/api/health). The configured flag indicates token presence only. On a fresh checkout copy `proxy-server/.env.example` to `proxy-server/.env` if absent. Fill in PRIVATE_APP_ACCESS_TOKEN for the intended account, set ALLOWED_ORIGINS to exact frontend origins, and restart. Use a different JOURNAL_NAMESPACE per account. Never put tokens or signing secrets in HubL or browser code. CLI login and private app credentials are independent.
+
+Inventory lives in `proxy-server/requests.sqlite` alongside the request journal. On first startup, the SQLite store builds three tables from `schemas/hubdb-schemas.json` and seeds each with three examples. Restarting preserves bookings and never reseeds existing tables. Times are UTC milliseconds. Example asset links use example.com. Replace them and sample pricing before taking real submissions.
+
+Run `npm --prefix proxy-server run test:live` for read-only CRM and pipeline checks. Regular tests use simulated API responses and isolated databases. The provisioning script now manages only the Contact property group and seven fields. Use `npm --prefix proxy-server run provision` only for an account that needs these definitions.
+
+## Phase 2 CMS
+
+The Services and workshops page template uses two drag-and-drop modules. Configure API base URL in the theme editor. Both modules require the base layout's suite-api.js and suite-base.css. A HubSpot project validation does not render HubL. Preview the theme separately in a CMS environment before publishing.
+
+## HTTP contract
+
+The theme editor reads `src/cms/fields.json` as `theme.api_base_url`. Keep the default aligned with `theme.json`. Hosted pages need an accessible HTTPS proxy and a matching origin. For local tests send JSON with an allowed Origin, email, and an optional empty website honeypot.
+
+- GET /api/events returns upcoming events with remaining counts. The module refreshes every 30 seconds and after submission.
+- GET /api/gated-assets lists public card fields only. Private URLs are loaded only after verification.
+- GET /api/quote-catalog returns prices in USD cents. An empty catalog uses sample rates of $350 for a CRM audit, $900 for pipeline setup and $250 for training.
+- POST /api/quote-submit accepts items such as `[{"sku":"basic","quantity":2}]` and an Idempotency-Key header of 8–128 letters, digits, underscores or hyphens. Set QUOTE_PRICES_CENTS to a JSON map such as `{"basic":1050}` and confirm DEAL_PIPELINE and DEAL_STAGE. The server calculates the amount and saves an itemized note.
+- POST /api/event-register and /api/booking-slot accept a numeric SQLite rowId as a string. One registration per email and row. Slots check for overlapping owner meetings, so use one-to-one slots for now.
+- GET /api/booking-slot?date=2027-01-15&service=Consultation filters available SQLite slots by UTC day and service. Both filters are optional. POST rechecks CRM calendar conflicts. Set BOOKING_OWNER_EMAIL when more than one owner exists.
+- POST /api/gate-unlock also requires asset, expires (Unix seconds within 15 minutes), and proof. A trusted identity service must first verify email ownership, then sign JSON.stringify([normalizedEmail,asset,expires]) with HMAC-SHA256 and return lowercase hex. Use a random GATE_SIGNING_SECRET of at least 32 characters. This phase does not issue proofs. Unknown contacts and unrecognized required stages are denied.
+
+## Concurrency and recovery
+
+Run one local proxy for ordered Contact updates. SQLite uses BEGIN IMMEDIATE and a conditional increment to enforce capacity. Public lists reflect local inventory. The proxy releases the hold on a definite first-write rejection. After an uncertain or partially successful CRM write, it preserves the pending entry and holds capacity to prevent duplicate bookings. SQLite and HubSpot cannot commit together. Reconcile pending requests against Contact and Meeting records before releasing any seat. Keep the database and its WAL together and never reset the journal to retry a request. A future Worker deployment needs a persistent storage adapter.

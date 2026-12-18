@@ -1,0 +1,267 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { once } from "node:events";
+import { createHmac } from "node:crypto";
+import { createApp } from "../server.js";
+import { client } from "../../src/app/functions/lib/hubspot-client.js";
+import { provision } from "../../scripts/provision-hubdb-and-crm.js";
+const email = "test@example.com";
+const json = Response.json.bind(Response);
+import { openStore } from "../db/sqlite-store.js";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+async function setup(t, transport, env = {}) {
+  const app = createApp(
+    { PRIVATE_APP_ACCESS_TOKEN: "mock", ...env },
+    ":memory:",
+    transport,
+  );
+  const server = app.listen(0, "127.0.0.1");
+  await once(server, "listening");
+  t.after(() => {
+    server.close();
+    app.locals.store.close();
+  });
+  return (path, input, origin = "http://localhost:5173") =>
+    fetch("http://127.0.0.1:" + server.address().port + "/api/" + path, {
+      method: input ? "POST" : "GET",
+      headers: {
+        origin,
+        "Content-Type": "application/json",
+        "Idempotency-Key": "request_1",
+      },
+      body: JSON.stringify(input),
+    });
+}
+test("origin, honeypot, payload and signed gate checks run before CRM access", async (t) => {
+  let calls = 0;
+  const post = await setup(
+    t,
+    () => {
+      calls++;
+    },
+    { GATE_SIGNING_SECRET: "x".repeat(32) },
+  );
+  assert.equal(
+    (await post("event-register", { email, rowId: "1" }, "https://bad.example"))
+      .status,
+    403,
+  );
+  assert.equal(
+    (await post("event-register", { email, rowId: "1", website: "bot" }))
+      .status,
+    400,
+  );
+  assert.equal((await post("quote-submit", { email, amount: 1 })).status, 400);
+  assert.equal(
+    (
+      await post("gate-unlock", {
+        email,
+        asset: "book",
+        expires: Math.floor(Date.now() / 1000) + 100,
+        proof: "0".repeat(64),
+      })
+    ).status,
+    403,
+  );
+  assert.equal(calls, 0);
+});
+test("server-priced quote is associated once, retries replay and changed payload fails", async (t) => {
+  const log = [];
+  const post = await setup(
+    t,
+    async (url, o) => {
+      log.push([url.split("/").pop(), JSON.parse(o.body)]);
+      return json(url.endsWith("/search") ? { results: [] } : { id: "5" });
+    },
+    {
+      QUOTE_PRICES_CENTS: '{"basic":1050}',
+      DEAL_STAGE: "test",
+      DEAL_PIPELINE: "default",
+    },
+  );
+  const data = { email, items: [{ sku: "basic", quantity: 2 }] };
+  for (let i = 0; i < 2; i++)
+    assert.deepEqual(await (await post("quote-submit", data)).json(), {
+      amount: "21.00",
+    });
+  data.items[0].quantity++;
+  assert.equal((await post("quote-submit", data)).status, 409);
+  assert.deepEqual(
+    log.map((x) => x[0]),
+    ["search", "contacts", "deals", "notes"],
+  );
+  assert.equal(log[2][1].associations[0].to.id, "5");
+});
+test("signed known contact still requires the correct lifecycle stage", async (t) => {
+  const secret = "x".repeat(32),
+    asset = "retention-study",
+    expires = Math.floor(Date.now() / 1000) + 100;
+  let lifecyclestage = "lead";
+  const post = await setup(
+    t,
+    async (url, opts) => {
+      if (url.endsWith("/search"))
+        return json({
+          results: [{ id: "3", properties: { email, lifecyclestage } }],
+        });
+      if (opts.method === "PATCH") return json({});
+      throw Error("Unexpected API");
+    },
+    { GATE_SIGNING_SECRET: secret },
+  );
+  const proof = createHmac("sha256", secret)
+    .update(JSON.stringify([email, asset, expires]))
+    .digest("hex");
+  const input = { email, asset, expires, proof };
+  assert.equal((await post("gate-unlock", input)).status, 403);
+  lifecyclestage = "customer";
+  assert.deepEqual(await (await post("gate-unlock", input)).json(), {
+    url: "https://example.com/resources/retention.pdf",
+  });
+});
+test("booking associates the owner and contact and replays without a second meeting", async (t) => {
+  const writes = [];
+  const post = await setup(t, async (url, options) => {
+    if (url.includes("/owners/"))
+      return json({ results: [{ email, id: "7" }] });
+    if (url.endsWith("/meetings/search")) return json({ results: [] });
+    if (url.endsWith("/contacts/search"))
+      return json({ results: [{ id: "9", properties: { email } }] });
+    writes.push([url.split("/").pop(), JSON.parse(options.body || "{}")]);
+    return json({ id: "9" });
+  });
+  for (let i = 0; i < 2; i++) {
+    const res = await post("booking-slot", { email, rowId: "1" });
+    assert.equal(res.status, 200);
+    assert.equal(
+      res.headers.get("access-control-allow-origin"),
+      "http://localhost:5173",
+    );
+  }
+  assert.equal((await (await post("booking-slot")).json()).slots.length, 2);
+  assert.deepEqual(
+    writes.map(([name]) => name),
+    ["9", "meetings"],
+  );
+  assert.equal(writes[1][1].properties.hubspot_owner_id, "7");
+  assert.equal(writes[1][1].associations[0].to.id, "9");
+});
+
+test("CRM-only provisioning never requests HubDB", async () => {
+  const created = [];
+  await provision(
+    async (path, method, body) => {
+      assert.ok(path.startsWith("/crm/v3/properties/contacts"));
+      if (method !== "POST") throw { status: 404 };
+      created.push(body.name);
+      return body;
+    },
+    false,
+    () => {},
+  );
+  assert.equal(created.length, 8);
+  assert.equal(created[0], "cms_suite_activity");
+});
+
+test("two connections enforce last seat, slot, closed status and persistent seed counts", (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "suite-"));
+  const path = join(dir, "inventory.sqlite");
+  const a = openStore(path),
+    b = openStore(path);
+  t.after(() => {
+    a.close();
+    b.close();
+    rmSync(dir, { recursive: true, force: true });
+  });
+  a.db.exec("UPDATE suite_events SET seats_booked=max_capacity-1 WHERE id=1");
+  a.reserve("suite_events", "1");
+  assert.throws(() => b.reserve("suite_events", "1"), { status: 409 });
+  assert.throws(() => b.reserve("suite_events", "3"), { status: 409 });
+  b.reserve("suite_booking_slots", "1");
+  assert.throws(() => a.reserve("suite_booking_slots", "1"), { status: 409 });
+  b.db.exec("UPDATE suite_booking_slots SET is_active=0 WHERE id=2");
+  assert.throws(() => a.reserve("suite_booking_slots", "2"), { status: 409 });
+  const reopened = openStore(path);
+  assert.equal(reopened.events()[0].remaining, 0);
+  assert.equal(reopened.events().length, 3);
+  assert.equal(reopened.slots().length, 1);
+  reopened.close();
+});
+test("public lists work offline and omit URLs and owner emails", async (t) => {
+  const get = await setup(
+    t,
+    () => {
+      throw Error("unexpected transport");
+    },
+    { PRIVATE_APP_ACCESS_TOKEN: "" },
+  );
+  const { assets } = await (await get("gated-assets")).json();
+  assert.equal(assets.length, 3);
+  assert.doesNotMatch(JSON.stringify(assets), /resource_url|https:/);
+  const { slots } = await (await get("booking-slot")).json();
+  assert.equal(slots.length, 3);
+  assert.equal(slots[0].owner_email, undefined);
+  const date = new Date(slots[0].start).toISOString().slice(0, 10);
+  assert.equal(
+    (
+      await (
+        await get("booking-slot?date=" + date + "&service=CRM%20audit")
+      ).json()
+    ).slots.length,
+    2,
+  );
+  assert.equal((await get("booking-slot?date=invalid")).status, 400);
+  assert.equal((await (await get("events")).json()).events.length, 3);
+  assert.equal(
+    (await (await get("quote-catalog")).json()).prices.crm_audit,
+    35000,
+  );
+});
+test("simultaneous duplicate registration updates the Contact and SQLite once", async (t) => {
+  const writes = [];
+  const post = await setup(t, async (url, opts) => {
+    if (url.endsWith("/contacts/search"))
+      return json({
+        results: [{ id: "9", properties: { suite_registered_events: "7" } }],
+      });
+    assert.equal(opts.method, "PATCH");
+    writes.push(JSON.parse(opts.body).properties);
+    return json({ id: "9" });
+  });
+  const body = { email, rowId: "1" };
+  const res = await Promise.all([
+    post("event-register", body),
+    post("event-register", body),
+  ]);
+  assert.deepEqual(
+    res.map((r) => r.status),
+    [200, 200],
+  );
+  assert.deepEqual(writes, [
+    { suite_last_interaction_type: "event", suite_registered_events: "7;1" },
+  ]);
+  assert.equal((await (await post("events")).json()).events[0].remaining, 7);
+  assert.equal(
+    (await post("event-register", { email, rowId: "3" })).status,
+    409,
+  );
+});
+test("explicit CRM rejection releases a seat, uncertain writes remain pending", async (t) => {
+  let status = 403;
+  const post = await setup(t, async (url) =>
+    url.endsWith("/search")
+      ? json({ results: [] })
+      : new Response("", { status }),
+  );
+  const submit = () => post("event-register", { email, rowId: "1" });
+  const count = async () =>
+    (await (await post("events")).json()).events[0].remaining;
+  assert.equal((await submit()).status, 502);
+  assert.equal(await count(), 8);
+  status = 500;
+  assert.equal((await submit()).status, 502);
+  assert.equal((await submit()).status, 409);
+  assert.equal(await count(), 7);
+});

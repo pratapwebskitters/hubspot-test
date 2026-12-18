@@ -1,0 +1,21 @@
+<!--
+  templateType: page
+  isAvailableForNewContent: true
+  label: Services and workshops
+-->
+{% extends "./base.html" %}
+{% block body %}
+  <div class="suite-intro">
+    <p class="suite-kicker">CRM services &amp; workshops</p>
+    <h1>Plan your next project.</h1>
+    <p>Estimate the cost of hands-on support or join a live session with our team.</p>
+  </div>
+  {% dnd_area "suite_content", label="Services and workshops" %}
+    {% dnd_section %}
+      {% dnd_module path="../modules/b2b-quote-calculator", offset=0, width=6 %}
+      {% end_dnd_module %}
+      {% dnd_module path="../modules/event-registration", offset=6, width=6 %}
+      {% end_dnd_module %}
+    {% end_dnd_section %}
+  {% end_dnd_area %}
+{% endblock body %}

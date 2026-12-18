@@ -1,0 +1,9 @@
+[
+  {
+    "name": "api_base_url",
+    "label": "API base URL",
+    "type": "text",
+    "required": true,
+    "default": "http://localhost:3000/api"
+  }
+]

@@ -1,0 +1,22 @@
+{
+  "name": "cms-suite-proxy",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22.13"
+  },
+  "scripts": {
+    "start": "node server.js",
+    "test": "node --test test/suite.test.js",
+    "plan": "node ../scripts/provision-hubdb-and-crm.js --dry-run",
+    "provision": "node ../scripts/provision-hubdb-and-crm.js",
+    "test:live": "SUITE_LIVE=1 node --env-file=.env --test test/live-crm.test.js"
+  },
+  "dependencies": {
+    "cors": "^2.8.6",
+    "dotenv": "^18.0.10",
+    "express": "^5.3.0",
+    "express-rate-limit": "^8.7.6",
+    "zod": "^4.6.7"
+  }
+}

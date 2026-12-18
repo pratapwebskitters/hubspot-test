@@ -1,0 +1,11 @@
+<section class="suite-card suite-event" data-api="{{ theme.api_base_url|escape_attr }}">
+  <p class="suite-kicker">{{ module.eyebrow|escape_html }}</p>
+  <h2>{{ module.heading|escape_html }}</h2>
+  <form>
+    <fieldset><legend>Choose a session</legend><div class="suite-sessions">Checking availability…</div></fieldset>
+    <label>Work email<input type="email" name="email" maxlength="254" autocomplete="email" placeholder="you@company.com" required></label>
+    <label class="suite-trap" aria-hidden="true">Website<input name="website" tabindex="-1" autocomplete="off"></label>
+    <button type="submit" disabled>{{ module.submit_label|escape_html }} <span aria-hidden="true">→</span></button>
+    <p role="status" aria-live="polite"></p>
+  </form>
+</section>

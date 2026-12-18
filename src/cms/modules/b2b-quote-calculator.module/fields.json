@@ -1,0 +1,23 @@
+[
+  {
+    "name": "eyebrow",
+    "label": "Section label",
+    "type": "text",
+    "default": "Project estimate",
+    "required": true
+  },
+  {
+    "name": "heading",
+    "label": "Heading",
+    "type": "text",
+    "default": "Estimate your project",
+    "required": true
+  },
+  {
+    "name": "submit_label",
+    "label": "Button text",
+    "type": "text",
+    "default": "Request a quote",
+    "required": true
+  }
+]

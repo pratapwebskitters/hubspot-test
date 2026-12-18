@@ -1,0 +1,26 @@
+.suite-inputs {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 6rem;
+  gap: 0.8rem;
+}
+.suite-price {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+  background: var(--tint);
+  color: var(--teal);
+  padding: 1.4rem 1rem;
+  border-radius: 0.8rem;
+}
+.suite-price output {
+  font-weight: 700;
+  font-size: 1.7rem;
+  letter-spacing: -0.04em;
+}
+@media (max-width: 420px) {
+  .suite-inputs {
+    grid-template-columns: 1fr;
+  }
+}

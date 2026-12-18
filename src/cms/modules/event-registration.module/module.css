@@ -1,0 +1,47 @@
+.suite-event fieldset {
+  padding: 0;
+  border: 0;
+  margin: 0;
+  min-width: 0;
+}
+.suite-event legend {
+  padding: 0;
+  margin: 0 0 0.5rem;
+}
+.suite-sessions {
+  display: grid;
+  gap: 0.5rem;
+}
+.suite-sessions label {
+  display: flex;
+  align-items: center;
+  gap: 0.7rem;
+  border: 1px solid var(--line);
+  border-radius: 0.75rem;
+  padding: 0.85rem;
+  cursor: pointer;
+}
+.suite-sessions label:has(:checked) {
+  border-color: var(--teal);
+  background: var(--tint);
+}
+.suite-sessions label:has(:disabled) {
+  color: var(--muted);
+  cursor: default;
+}
+.suite-sessions small {
+  display: block;
+  font-weight: 400;
+  color: var(--muted);
+  margin-top: 0.2rem;
+}
+.suite-sessions strong {
+  font-size: 0.75rem;
+  margin-left: auto;
+  white-space: nowrap;
+  color: var(--teal);
+}
+.suite-sessions input {
+  margin: 0;
+  flex: none;
+}

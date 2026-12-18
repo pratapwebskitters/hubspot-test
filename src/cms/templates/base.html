@@ -1,0 +1,21 @@
+<!--
+  templateType: none
+  isAvailableForNewContent: false
+-->
+<!doctype html>
+<html lang="{{ html_lang|escape_attr }}" {{ html_lang_dir }}>
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{{ page_meta.html_title|escape_html }}</title>
+  {{ require_css(get_asset_url("../css/suite-base.css")) }}
+  {{ require_js(get_asset_url("../js/suite-api.js"), "head") }}
+  {{ standard_header_includes }}
+</head>
+<body class="suite">
+  <a class="suite-skip" href="#content">Skip to content</a>
+  <header class="suite-mast"><span class="suite-mark" aria-hidden="true"></span>{{ site_settings.company_name|default("Pmorix", true)|escape_html }}</header>
+  <main id="content">{% block body %}{% endblock body %}</main>
+  {{ standard_footer_includes }}
+</body>
+</html>

@@ -1,0 +1,57 @@
+{
+  "tables": [
+    {
+      "name": "suite_events",
+      "label": "CMS Suite - Events & Seat Inventory",
+      "useForPages": false,
+      "allowPublicApiAccess": false,
+      "columns": [
+        { "name": "event_slug", "label": "Event Slug", "type": "TEXT" },
+        { "name": "event_title", "label": "Event Title", "type": "TEXT" },
+        { "name": "event_date", "label": "Event Date & Time", "type": "DATETIME" },
+        { "name": "location_or_url", "label": "Location / Webinar URL", "type": "TEXT" },
+        { "name": "max_capacity", "label": "Max Seats", "type": "NUMBER" },
+        { "name": "seats_booked", "label": "Seats Booked", "type": "NUMBER" },
+        { "name": "status", "label": "Status", "type": "SELECT", "options": [
+          { "name": "open", "label": "Open" },
+          { "name": "waitlist", "label": "Waitlist" },
+          { "name": "closed", "label": "Closed" }
+        ]}
+      ]
+    },
+    {
+      "name": "suite_booking_slots",
+      "label": "CMS Suite - Course & Clinic Slots",
+      "useForPages": false,
+      "allowPublicApiAccess": false,
+      "columns": [
+        { "name": "slot_code", "label": "Slot Code", "type": "TEXT" },
+        { "name": "service_name", "label": "Course or Clinic Service", "type": "TEXT" },
+        { "name": "slot_start", "label": "Start DateTime", "type": "DATETIME" },
+        { "name": "duration_mins", "label": "Duration (Minutes)", "type": "NUMBER" },
+        { "name": "owner_email", "label": "Assigned Host/Doctor Email", "type": "TEXT" },
+        { "name": "max_bookings", "label": "Max Bookings per Slot", "type": "NUMBER" },
+        { "name": "current_bookings", "label": "Current Bookings", "type": "NUMBER" },
+        { "name": "is_active", "label": "Active", "type": "BOOLEAN" }
+      ]
+    },
+    {
+      "name": "suite_gated_assets",
+      "label": "CMS Suite - Gated Content Catalog",
+      "useForPages": false,
+      "allowPublicApiAccess": false,
+      "columns": [
+        { "name": "asset_slug", "label": "Asset Slug", "type": "TEXT" },
+        { "name": "title", "label": "Asset Title", "type": "TEXT" },
+        { "name": "category", "label": "Category", "type": "SELECT", "options": [
+          { "name": "whitepaper", "label": "Whitepaper" },
+          { "name": "course_preview", "label": "Course Preview" },
+          { "name": "case_study", "label": "Case Study" }
+        ]},
+        { "name": "summary", "label": "Summary", "type": "RICHTEXT" },
+        { "name": "resource_url", "label": "Protected File / Video URL", "type": "URL" },
+        { "name": "required_stage", "label": "Min Lifecycle Stage", "type": "TEXT" }
+      ]
+    }
+  ]
+}

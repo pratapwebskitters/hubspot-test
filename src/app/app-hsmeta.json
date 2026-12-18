@@ -1,0 +1,19 @@
+{
+  "uid": "cms_crm_suite",
+  "type": "app",
+  "config": {
+    "name": "CMS CRM Suite",
+    "description": "Manage suite contacts, quotes and local SQLite inventory through a server-side proxy.",
+    "distribution": "private",
+    "auth": {
+      "type": "static",
+      "requiredScopes": [
+        "crm.objects.contacts.read", "crm.objects.contacts.write",
+        "crm.objects.deals.read", "crm.objects.deals.write",
+        "crm.objects.owners.read",
+        "crm.schemas.contacts.read", "crm.schemas.contacts.write"
+      ]
+    },
+    "permittedUrls": { "fetch": [], "iframe": [], "img": [] }
+  }
+}

@@ -1,0 +1,150 @@
+.suite {
+  --ink: #162f37;
+  --muted: #50666b;
+  --line: #d9e4df;
+  --teal: #00685d;
+  --tint: #e8f6ee;
+  background: #f4f7f3;
+  color: var(--ink);
+  font:
+    1rem/1.5 system-ui,
+    sans-serif;
+  margin: 0;
+  padding: 0 5vw 5rem;
+}
+.suite * {
+  box-sizing: border-box;
+}
+.suite main,
+.suite-mast {
+  max-width: 1120px;
+  margin: auto;
+}
+.suite-mast {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  font-weight: 750;
+  font-size: 1.2rem;
+  padding: 1.4rem 0;
+  border-bottom: 1px solid var(--line);
+}
+.suite-mark {
+  width: 1.55rem;
+  height: 1.55rem;
+  border: 7px solid var(--teal);
+  border-radius: 50% 50% 50% 0;
+  transform: rotate(-15deg);
+}
+.suite-skip:not(:focus),
+.suite-trap {
+  position: absolute;
+  left: -9999px;
+}
+.suite-intro {
+  padding: clamp(2rem, 5vw, 4.2rem) 0 2.5rem;
+}
+.suite-intro p {
+  margin: 0;
+  color: var(--muted);
+}
+.suite-intro h1 {
+  font-size: clamp(2.25rem, 5vw, 4rem);
+  line-height: 1.08;
+  letter-spacing: -0.05em;
+  margin: 0.65rem 0 1rem;
+}
+.suite .suite-kicker {
+  font-size: 0.75rem;
+  color: var(--teal);
+  font-weight: 750;
+  letter-spacing: 0.13em;
+  text-transform: uppercase;
+  margin: 0;
+}
+.suite .row-fluid {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 1.5rem;
+}
+.suite .row-fluid > [class*="span"] {
+  flex: var(--width, 1) 1 0;
+  min-width: 0;
+}
+.suite .row-fluid > .span12 {
+  flex-basis: 100%;
+}
+.suite-card {
+  border: 1px solid var(--line);
+  background: white;
+  border-radius: 1.4rem;
+  padding: clamp(1.25rem, 3vw, 2.25rem);
+  box-shadow: 0 8px 24px #123b3006;
+}
+.suite-card h2 {
+  font-size: clamp(1.5rem, 3vw, 2rem);
+  letter-spacing: -0.04em;
+  margin: 0.3rem 0 1.3rem;
+}
+.suite-card form {
+  display: grid;
+  gap: 1.1rem;
+}
+.suite-card label,
+.suite-card legend {
+  font-size: 0.9rem;
+  font-weight: 600;
+}
+.suite-card input,
+.suite-card select,
+.suite-card button {
+  font: inherit;
+  color: inherit;
+  accent-color: var(--teal);
+}
+.suite-card :is(input[type="email"], input[type="number"], select) {
+  display: block;
+  border: 1px solid #a6bbb5;
+  border-radius: 0.65rem;
+  padding: 0.8rem;
+  background: #fff;
+  width: 100%;
+  margin-top: 0.4rem;
+  min-height: 48px;
+}
+.suite-card button {
+  padding: 0.9rem 1rem;
+  border: 0;
+  border-radius: 0.7rem;
+  color: white;
+  background: var(--teal);
+  font-weight: 650;
+  cursor: pointer;
+}
+.suite-card button:hover {
+  background: #004c44;
+}
+.suite-card button:disabled {
+  opacity: 0.58;
+  cursor: default;
+}
+.suite-card :focus-visible {
+  outline: 3px solid #4972e4;
+  outline-offset: 3px;
+}
+.suite-card [role="status"] {
+  margin: 0;
+  color: var(--teal);
+  font-weight: 600;
+}
+.suite-card [role="status"]:empty {
+  display: none;
+}
+.suite-card [data-error="true"] {
+  color: #a33225;
+}
+@media (max-width: 760px) {
+  .suite .row-fluid > [class*="span"] {
+    flex-basis: 100%;
+  }
+}

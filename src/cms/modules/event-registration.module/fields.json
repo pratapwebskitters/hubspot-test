@@ -1,0 +1,23 @@
+[
+  {
+    "name": "eyebrow",
+    "label": "Section label",
+    "type": "text",
+    "default": "Upcoming events",
+    "required": true
+  },
+  {
+    "name": "heading",
+    "label": "Heading",
+    "type": "text",
+    "default": "Join a workshop",
+    "required": true
+  },
+  {
+    "name": "submit_label",
+    "label": "Button text",
+    "type": "text",
+    "default": "Reserve my seat",
+    "required": true
+  }
+]
