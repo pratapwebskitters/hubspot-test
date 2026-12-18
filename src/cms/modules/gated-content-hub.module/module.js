@@ -11,6 +11,7 @@ window.SuiteAPI.mount(
     let me,
       assets,
       selected,
+      invitation = false,
       checking = false,
       file,
       busy = false;
@@ -23,12 +24,29 @@ window.SuiteAPI.mount(
     }
     window.addEventListener("pagehide", clear);
     const access = (slug) => me.access?.find((x) => x.asset === slug);
+    const switchMode = document.createElement("button");
+    switchMode.type = "button";
+    switchMode.className = "library-back";
+    switchMode.hidden = true;
+    back.after(switchMode);
+    switchMode.onclick = () => {
+      invitation = !invitation;
+      fields.code.value = "";
+      clear();
+      render();
+    };
     function render() {
+      switchMode.hidden =
+        !me.testMode || me.verified || !me.delivery || checking;
+      switchMode.disabled = busy;
+      switchMode.textContent = invitation
+        ? "Use owner email verification"
+        : "Use a signed invitation instead";
       root.querySelector(".library-access").hidden = false;
       const info = access(selected);
       const names = me.verified
         ? info?.missing || []
-        : !me.delivery
+        : invitation || !me.delivery
           ? ["email", "code"]
           : checking
             ? ["code"]
@@ -61,7 +79,7 @@ window.SuiteAPI.mount(
       back.disabled = busy;
       button.disabled = busy || !selected || (me.verified && !info?.eligible);
       button.textContent =
-        me.verified || !me.delivery
+        me.verified || invitation || !me.delivery
           ? label
           : checking
             ? "Verify email"
@@ -72,13 +90,15 @@ window.SuiteAPI.mount(
           : names.length
             ? "Complete the missing details to open this resource."
             : "Your access is verified."
-        : !me.delivery
-          ? "Email delivery is currently unavailable. Use your signed invitation code."
+        : invitation || !me.delivery
+          ? "Enter the email and code from your signed invitation."
           : checking
             ? "Enter the six-digit code sent to " +
               fields.email.value +
               ". It expires in 10 minutes."
-            : "We’ll send a one-time verification code to your email.";
+            : me.testMode
+              ? "Test mode. Only the account owner can receive a verification email. Other visitors can use a signed invitation."
+              : "We’ll send a one-time verification code to your email.";
     }
     function reveal({ sample, url }, asset) {
       const a = document.createElement("a");
@@ -117,7 +137,7 @@ window.SuiteAPI.mount(
       busy = true;
       render();
       try {
-        if (!me.verified && me.delivery) {
+        if (!me.verified && me.delivery && !invitation) {
           const email = fields.email.value,
             firstname = fields.firstname.value,
             website = data.website;

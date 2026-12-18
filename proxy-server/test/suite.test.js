@@ -568,13 +568,14 @@ test("a public reservation prevents stale admin resets and deletes", async (t) =
   );
 });
 
-async function phaseFive(t, transport, mail) {
+async function phaseFive(t, transport, mail, overrides = {}) {
   const app = createApp(
     {
       SESSION_SECRET: "s".repeat(64),
       PRIVATE_APP_ACCESS_TOKEN: "mock",
       RESEND_API_KEY: "mock",
       RESEND_FROM: "access@example.com",
+      ...overrides,
     },
     ":memory:",
     transport,
@@ -819,4 +820,29 @@ test("verification codes expire and lock after five failed attempts", async (t) 
   await request("session/start", { email });
   store.db.exec("UPDATE challenges SET expires=0");
   assert.equal((await request("session/verify", { email, code })).status, 403);
+});
+test("owner-only test mode rejects other addresses before contacting Resend", async (t) => {
+  let sent = 0;
+  const { request } = await phaseFive(
+    t,
+    () => assert.fail("no CRM call"),
+    async () => {
+      sent++;
+      return json({});
+    },
+    { RESEND_FROM: "onboarding@resend.dev", RESEND_TEST_RECIPIENT: email },
+  );
+  const profile = await (await request("session/profile")).json();
+  assert.deepEqual(profile, {
+    verified: false,
+    delivery: true,
+    testMode: true,
+  });
+  assert.equal(
+    (await request("session/start", { email: "other@example.com" })).status,
+    403,
+  );
+  assert.equal(sent, 0);
+  assert.equal((await request("session/start", { email })).status, 200);
+  assert.equal(sent, 1);
 });

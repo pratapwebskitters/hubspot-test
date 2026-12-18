@@ -52,7 +52,15 @@ function profile(contact) {
 export function visitors(app, env, store, api, queue, send = fetch) {
   const secret = env.SESSION_SECRET;
   const configured = secret?.length >= 32;
-  const delivery = Boolean(configured && env.RESEND_API_KEY && env.RESEND_FROM);
+  const testMode = /@resend\.dev(?:>|$)/i.test(env.RESEND_FROM || "");
+  const recipient = env.RESEND_TEST_RECIPIENT?.trim().toLowerCase();
+  const delivery = Boolean(
+    configured &&
+    env.RESEND_API_KEY &&
+    env.RESEND_FROM &&
+    (!testMode || recipient),
+  );
+  const options = { delivery, ...(testMode && { testMode: true }) };
   const { db } = store;
   db.exec(`CREATE TABLE IF NOT EXISTS visitors(id TEXT PRIMARY KEY,email TEXT,contact TEXT,expires INTEGER);
  CREATE TABLE IF NOT EXISTS challenges(email TEXT PRIMARY KEY,signature TEXT,attempts INTEGER,expires INTEGER);`);
@@ -124,19 +132,17 @@ export function visitors(app, env, store, api, queue, send = fetch) {
     const p = contact.properties;
     return {
       ...profile(contact),
-      access: store
-        .assets()
-        .map((a) => ({
-          asset: a.asset_slug,
-          eligible: allowed(p, a.required_stage),
-          missing: needed(p, a.required_stage),
-        })),
+      access: store.assets().map((a) => ({
+        asset: a.asset_slug,
+        eligible: allowed(p, a.required_stage),
+        missing: needed(p, a.required_stage),
+      })),
     };
   }
   app.get("/api/session/profile", async (req, res) => {
     const s = read(req);
     if (!s?.contact)
-      return res.json({ verified: false, email: s?.email, delivery });
+      return res.json({ verified: false, email: s?.email, ...options });
     try {
       res.json(describe(await current(s)));
     } catch (e) {
@@ -144,7 +150,7 @@ export function visitors(app, env, store, api, queue, send = fetch) {
       db.prepare("DELETE FROM visitors WHERE id=?").run(s.id);
       res
         .clearCookie("suite_session", cookie)
-        .json({ verified: false, delivery });
+        .json({ verified: false, ...options });
     }
   });
   app.post("/api/session/logout", (req, res) => {
@@ -158,6 +164,7 @@ export function visitors(app, env, store, api, queue, send = fetch) {
     async (req, res) => {
       const { email } = z.strictObject(form).parse(req.body);
       if (!delivery) throw failure(503, "No verification provider");
+      if (testMode && email !== recipient) throw denied();
       const now = Date.now(),
         expires = now + 600000,
         code = String(randomInt(100000, 1000000));
