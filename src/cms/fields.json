@@ -2,7 +2,12 @@
   {
     "name": "api_base_url",
     "label": "API base URL",
-    "type": "text",
+    "type": "choice",
+    "display": "select",
+    "choices": [
+      ["http://localhost:3000/api", "Local development"],
+      ["/api", "Same-domain proxy (/api)"]
+    ],
     "required": true,
     "default": "http://localhost:3000/api"
   }

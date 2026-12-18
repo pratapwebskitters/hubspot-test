@@ -41,7 +41,7 @@ The Services and workshops page template uses two drag-and-drop modules. Configu
 
 ## HTTP contract
 
-The theme editor reads `src/cms/fields.json` as `theme.api_base_url`. Keep the default aligned with `theme.json`. Hosted pages need an accessible HTTPS proxy and a matching origin. For local tests send JSON with an allowed Origin, email, and an optional empty website honeypot.
+The theme editor reads `src/cms/fields.json` as `theme.api_base_url`. HubSpot supports a choice selector here. Local development is the default. Select /api only if a proxy is routed on the same domain. For a separately hosted backend, add its HTTPS API base URL as a choice, deploy, and select it in the theme editor. Hosted pages need an accessible HTTPS proxy and a matching origin. For local tests send JSON with an allowed Origin, email, and an optional empty website honeypot.
 
 - GET /api/events returns upcoming events with remaining counts. The module refreshes every 30 seconds and after submission.
 - GET /api/gated-assets lists public card fields only. Private URLs are loaded only after verification.
