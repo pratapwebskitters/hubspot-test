@@ -1,0 +1,20 @@
+<section class="suite-card suite-booking" data-api="{{ theme.api_base_url|escape_attr }}">
+  <p class="suite-kicker">{{ module.eyebrow|escape_html }}</p>
+  <h2>{{ module.heading|escape_html }}</h2>
+  <form>
+    <div class="booking-filters">
+      <label>Service<select name="service" disabled><option>Loading services…</option></select></label>
+      <label>Date<select name="day" disabled><option>Loading dates…</option></select></label>
+    </div>
+    <fieldset>
+      <legend>Available times</legend>
+      <div class="booking-times"></div>
+    </fieldset>
+    <div class="booking-actions">
+      <label>Email address<input type="email" autocomplete="email" name="email" maxlength="254" placeholder="you@example.com" required></label>
+      <label class="suite-trap" aria-hidden="true">Website<input name="website" autocomplete="off" tabindex="-1"></label>
+      <button type="submit" disabled>{{ module.submit_label|escape_html }} <span aria-hidden="true">→</span></button>
+    </div>
+    <p role="status" aria-live="polite"></p>
+  </form>
+</section>

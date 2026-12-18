@@ -1,0 +1,23 @@
+[
+  {
+    "name": "eyebrow",
+    "label": "Section label",
+    "type": "text",
+    "default": "Resource library",
+    "required": true
+  },
+  {
+    "name": "heading",
+    "label": "Heading",
+    "type": "text",
+    "default": "Choose a resource",
+    "required": true
+  },
+  {
+    "name": "submit_label",
+    "label": "Button label",
+    "type": "text",
+    "default": "Unlock resource",
+    "required": true
+  }
+]

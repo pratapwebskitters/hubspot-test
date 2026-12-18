@@ -1,0 +1,11 @@
+{
+  "uid": "cms_suite_journey",
+  "type": "card",
+  "config": {
+    "name": "CMS customer journey",
+    "description": "Review quotes, registrations, bookings and resource access for the contact or each contact associated with a deal.",
+    "location": "crm.record.tab",
+    "entrypoint": "/app/extensions/customer-journey-card.tsx",
+    "objectTypes": ["contacts", "deals"]
+  }
+}

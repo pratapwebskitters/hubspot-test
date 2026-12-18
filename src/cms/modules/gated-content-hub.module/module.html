@@ -1,0 +1,19 @@
+<section class="suite-card suite-library" data-api="{{ theme.api_base_url|escape_attr }}">
+  <p class="suite-kicker">{{ module.eyebrow|escape_html }}</p>
+  <h2>{{ module.heading|escape_html }}</h2>
+  <form>
+    <fieldset>
+      <legend>Available resources</legend>
+      <div class="library-items">Loading the library…</div>
+    </fieldset>
+    <div class="library-access">
+      <label>Email on your invitation<input name="email" type="email" maxlength="254" required autocomplete="email" placeholder="you@example.com"></label>
+      <label>Access code<input name="code" type="password" autocomplete="off" maxlength="80" required placeholder="Paste your 15-minute code"></label>
+      <label class="suite-trap" aria-hidden="true">Website<input name="website" autocomplete="off" tabindex="-1"></label>
+      <button type="submit" disabled>{{ module.submit_label|escape_html }} <span aria-hidden="true">→</span></button>
+    </div>
+    <p class="library-help">Use the code for the selected resource. Previously opened resources still require verification.</p>
+    <p role="status" aria-live="polite"></p>
+    <div class="library-result" hidden></div>
+  </form>
+</section>

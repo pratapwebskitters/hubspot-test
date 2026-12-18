@@ -75,5 +75,19 @@ export async function handle({ rowId, email }, api, env, store, hold) {
     contact.id,
     200,
   );
+  const service = v.service_name
+    .replaceAll("&", "&amp;")
+    .replaceAll("<", "&lt;")
+    .replaceAll(">", "&gt;");
+  await api.associated(
+    "notes",
+    {
+      hs_timestamp: new Date().toISOString(),
+      hs_note_body: `Booked ${service} for ${start} (${v.duration_mins} minutes). Slot #${rowId}.`,
+      hubspot_owner_id: slot.owner,
+    },
+    contact.id,
+    202,
+  );
   return { booked: true, start };
 }

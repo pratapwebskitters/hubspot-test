@@ -1,0 +1,19 @@
+<!--
+  templateType: page
+  isAvailableForNewContent: true
+  label: Schedule a session
+-->
+{% extends "./base.html" %}
+{% block body %}
+  <div class="suite-intro">
+    <p class="suite-kicker">Booking scheduler</p>
+    <h1>Schedule a session</h1>
+    <p>Choose a service and an available time. All times are shown in your local time zone.</p>
+  </div>
+  {% dnd_area "booking_scheduler_area", label="Booking scheduler" %}
+    {% dnd_section %}
+      {% dnd_module path="../modules/booking-scheduler", offset=0, width=12 %}
+      {% end_dnd_module %}
+    {% end_dnd_section %}
+  {% end_dnd_area %}
+{% endblock body %}

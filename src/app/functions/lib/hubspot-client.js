@@ -64,7 +64,9 @@ export function client(
     email = email.trim().toLowerCase();
     const save = async (existing) => {
       const properties =
-        typeof patch === "function" ? patch(existing?.properties || {}) : patch;
+        typeof patch === "function"
+          ? patch(existing?.properties || {}, Boolean(existing))
+          : patch;
       return existing
         ? request(crm + "/contacts/" + existing.id, "PATCH", { properties })
         : request(crm + "/contacts", "POST", {
@@ -82,7 +84,7 @@ export function client(
           crm +
             "/contacts/" +
             encodeURIComponent(email) +
-            "?idProperty=email&properties=suite_registered_events,suite_unlocked_assets",
+            "?idProperty=email&properties=email,lifecyclestage,suite_registered_events,suite_unlocked_assets",
         ),
       );
     }

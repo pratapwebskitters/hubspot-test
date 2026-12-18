@@ -1,0 +1,23 @@
+[
+  {
+    "name": "eyebrow",
+    "label": "Section label",
+    "type": "text",
+    "default": "Appointments",
+    "required": true
+  },
+  {
+    "name": "heading",
+    "label": "Heading",
+    "type": "text",
+    "default": "Find a time",
+    "required": true
+  },
+  {
+    "name": "submit_label",
+    "label": "Button label",
+    "type": "text",
+    "default": "Book this time",
+    "required": true
+  }
+]

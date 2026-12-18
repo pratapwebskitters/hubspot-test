@@ -1,0 +1,19 @@
+<!--
+  templateType: page
+  isAvailableForNewContent: true
+  label: Explore our CRM library
+-->
+{% extends "./base.html" %}
+{% block body %}
+  <div class="suite-intro">
+    <p class="suite-kicker">Gated content hub</p>
+    <h1>Explore our CRM library</h1>
+    <p>Browse guides, course previews and case studies. Use your invitation code to open a resource.</p>
+  </div>
+  {% dnd_area "gated_content_hub_area", label="Gated content hub" %}
+    {% dnd_section %}
+      {% dnd_module path="../modules/gated-content-hub", offset=0, width=12 %}
+      {% end_dnd_module %}
+    {% end_dnd_section %}
+  {% end_dnd_area %}
+{% endblock body %}

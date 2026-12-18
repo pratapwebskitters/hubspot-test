@@ -21,7 +21,7 @@ The HubSpot connection in chat handles CRM requests. The local hubspot-dev MCP s
 
 Railway builds the root Dockerfile from main. The image runs the isolated tests and excludes local credentials and SQLite files. Attach one volume at /data to the single replica before deploying. The proxy stores inventory and the request journal in /data/requests.sqlite. Never put this database in Git. Back up the volume before schema changes.
 
-Configure PORT=8080, PRIVATE_APP_ACCESS_TOKEN, DEAL_PIPELINE, DEAL_STAGE, JOURNAL_NAMESPACE and ALLOWED_ORIGINS in Railway. Use exact HTTPS origins separated by commas. Configure QUOTE_PRICES_CENTS before collecting real quotes. The gate requires separate signing credentials and an identity provider.
+Configure PORT=8080, PRIVATE_APP_ACCESS_TOKEN, DEAL_PIPELINE, DEAL_STAGE, JOURNAL_NAMESPACE and ALLOWED_ORIGINS in Railway. Use exact HTTPS origins separated by commas. Configure QUOTE_PRICES_CENTS before collecting real quotes. Set GATE_SIGNING_SECRET locally and on Railway to the same private random value of at least 32 bytes.
 
 Check [hosted health](https://pmorix-api-production.up.railway.app/api/health). The crmAtStartup flag reports the last boot-time read of the suite Contact property. This is independent of the database health check. The public GET endpoints expose only sample inventory and catalog information. Treat all POSTs as real submissions.
 
@@ -57,8 +57,22 @@ The theme editor reads `src/cms/fields.json` as `theme.api_base_url`. HubSpot su
 - POST /api/quote-submit accepts items such as `[{"sku":"basic","quantity":2}]` and an Idempotency-Key header of 8–128 letters, digits, underscores or hyphens. Set QUOTE_PRICES_CENTS to a JSON map such as `{"basic":1050}` and confirm DEAL_PIPELINE and DEAL_STAGE. The server calculates the amount and saves an itemized note.
 - POST /api/event-register and /api/booking-slot accept a numeric SQLite rowId as a string. One registration per email and row. Slots check for overlapping owner meetings, so use one-to-one slots for now.
 - GET /api/booking-slot?date=2027-01-15&service=Consultation filters available SQLite slots by UTC day and service. Both filters are optional. POST rechecks CRM calendar conflicts. Set BOOKING_OWNER_EMAIL when more than one owner exists.
-- POST /api/gate-unlock also requires asset, expires (Unix seconds within 15 minutes), and proof. A trusted identity service must first verify email ownership, then sign JSON.stringify([normalizedEmail,asset,expires]) with HMAC-SHA256 and return lowercase hex. Use a random GATE_SIGNING_SECRET of at least 32 characters. This phase does not issue proofs. Unknown contacts and unrecognized required stages are denied.
+- POST /api/gate-unlock also requires asset, expires (Unix seconds within 15 minutes), and proof. A trusted identity service must first verify email ownership, then sign JSON.stringify([normalizedEmail,asset,expires]) with HMAC-SHA256 and return lowercase hex. Use a random GATE_SIGNING_SECRET of at least 32 characters. A signed invitation can create a new subscriber for subscriber-level access. Higher tiers require an eligible existing Contact. Unknown required stages are denied.
 
 ## Concurrency and recovery
 
 Run one local proxy for ordered Contact updates. SQLite uses BEGIN IMMEDIATE and a conditional increment to enforce capacity. Public lists reflect local inventory. The proxy releases the hold on a definite first-write rejection. After an uncertain or partially successful CRM write, it preserves the pending entry and holds capacity to prevent duplicate bookings. SQLite and HubSpot cannot commit together. Reconcile pending requests against Contact and Meeting records before releasing any seat. Keep the database and its WAL together and never reset the journal to retry a request. A future Worker deployment needs a persistent storage adapter.
+
+## Booking and gated resources
+
+Use the Booking and Gated Portal templates or add their modules to a drag-and-drop area. Booking shows visitor-local times, refreshes availability every 30 seconds while visible and records a Contact, Meeting and Note. Each seeded slot is one-to-one.
+
+For manual invitations, first verify the recipient's email ownership. From the repository root run `node scripts/issue-gate-code.js automation-preview` and enter that address. Deliver the resulting code privately to the verified recipient. The code works for that email and resource for 15 minutes. The utility sends no mail. Other seeded slugs are `pipeline-guide` (lead) and `retention-study` (customer).
+
+The three placeholder links serve demo text files after verification. Replace the SQLite resource URLs with HTTPS links for real content. The portal stores only previously opened slugs and checks access again after reload. Use expiring URLs or authenticated file hosting if copied links must also be protected.
+
+## CRM journey card
+
+Add **CMS customer journey** to the middle column of the desired Contact and Deal record layouts in HubSpot. On Deals the card lists associated Contacts five at a time. Booking timestamps on the card use UTC.
+
+Run `npm ci --prefix src/app/extensions` and `npm test --prefix src/app/extensions` to type-check and test the card. Run `npm test --prefix proxy-server` for isolated API and SQLite tests and `npm --prefix proxy-server run test:live` for read-only HubSpot checks.

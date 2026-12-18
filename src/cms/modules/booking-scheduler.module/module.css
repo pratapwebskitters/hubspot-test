@@ -1,0 +1,52 @@
+.suite-booking .booking-filters,
+.suite-booking .booking-actions {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 1rem;
+  align-items: end;
+}
+.suite-booking fieldset {
+  min-width: 0;
+  border: 0;
+  margin: 0;
+  padding: 0;
+}
+.suite-booking legend {
+  padding: 0 0 0.65rem;
+}
+.booking-times {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr));
+  gap: 0.75rem;
+}
+.booking-times label {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  column-gap: 0.65rem;
+  align-items: center;
+  cursor: pointer;
+  border: 1px solid var(--line);
+  border-radius: 0.85rem;
+  padding: 1rem;
+}
+.booking-times label:has(:checked) {
+  background: var(--tint);
+  border-color: var(--teal);
+}
+.booking-times input {
+  grid-row: span 2;
+  margin: 0;
+}
+.booking-times time {
+  font-size: 1.08rem;
+}
+.booking-times small {
+  font-weight: 500;
+  color: var(--muted);
+}
+@media (max-width: 620px) {
+  .suite-booking .booking-filters,
+  .suite-booking .booking-actions {
+    grid-template-columns: 1fr;
+  }
+}

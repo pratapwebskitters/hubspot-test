@@ -1,0 +1,84 @@
+.suite-library fieldset {
+  border: 0;
+  padding: 0;
+  min-width: 0;
+  margin: 0;
+}
+.suite-library legend {
+  padding: 0 0 0.65rem;
+}
+.library-items {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 16rem), 1fr));
+  gap: 1rem;
+}
+.library-items label {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
+  padding: 1.15rem;
+  border: 1px solid var(--line);
+  border-radius: 0.95rem;
+  cursor: pointer;
+}
+.library-items label:has(:checked) {
+  background: var(--tint);
+  border-color: var(--teal);
+}
+.library-items input {
+  position: absolute;
+  right: 1rem;
+  top: 1rem;
+}
+.library-items small {
+  color: var(--teal);
+  text-transform: uppercase;
+  letter-spacing: 0.1em;
+  padding-right: 1.5rem;
+}
+.library-items strong {
+  font-size: 1.1rem;
+}
+.library-items span,
+.library-help {
+  color: var(--muted);
+  font-size: 0.88rem;
+  font-weight: 400;
+  margin: 0;
+}
+.library-items em {
+  margin-top: auto;
+  color: var(--teal);
+  font-style: normal;
+  font-size: 0.8rem;
+}
+.library-access {
+  display: grid;
+  grid-template-columns: 1fr 1fr auto;
+  align-items: end;
+  gap: 1rem;
+}
+.suite-library input[type="password"] {
+  width: 100%;
+  display: block;
+  margin-top: 0.4rem;
+  padding: 0.8rem;
+  min-height: 48px;
+  border-radius: 0.65rem;
+  border: 1px solid #a6bbb5;
+  background: white;
+}
+.library-result a {
+  display: inline-block;
+  color: var(--teal);
+  background: var(--tint);
+  border-radius: 0.65rem;
+  padding: 0.8rem 1.1rem;
+  font-weight: 650;
+}
+@media (max-width: 780px) {
+  .library-access {
+    grid-template-columns: 1fr;
+  }
+}

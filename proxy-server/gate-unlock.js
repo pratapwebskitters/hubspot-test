@@ -1,3 +1,4 @@
+import { resource } from "./sample-resources.js";
 import { z } from "zod";
 import { form, slug, append } from "./common.js";
 import { failure } from "../src/app/functions/lib/hubspot-client.js";
@@ -46,23 +47,34 @@ export async function handle(
     ))
   )
     throw deny;
-  const contact = await api.contact(email);
-  if (!contact || contact.properties.email?.toLowerCase() !== email) throw deny;
   const v = store.asset(asset);
-  if (
-    !v ||
-    (v.required_stage &&
-      (!stages.includes(v.required_stage) ||
-        stages.indexOf(contact.properties.lifecyclestage) <
-          stages.indexOf(v.required_stage)))
-  )
+  if (!v || (v.required_stage && !stages.includes(v.required_stage)))
     throw deny;
+  function verify(p) {
+    if (
+      p.email?.toLowerCase() !== email ||
+      (v.required_stage &&
+        stages.indexOf(p.lifecyclestage) < stages.indexOf(v.required_stage))
+    )
+      throw deny;
+  }
+  const contact = await api.contact(email);
+  if (contact) verify(contact.properties);
+  // A signed invitation may create a subscriber, never promote an existing visitor.
+  else if (v.required_stage && v.required_stage !== "subscriber") throw deny;
   const url = new URL(v.resource_url);
   if (url.protocol !== "https:" || url.username || url.password) throw deny;
-  if (!contact.properties.suite_unlocked_assets?.split(";").includes(asset))
-    await api.upsert(email, (p) => ({
-      suite_last_interaction_type: "gated_content",
-      suite_unlocked_assets: append(p.suite_unlocked_assets, asset),
-    }));
-  return { url: url.href };
+  if (!contact?.properties.suite_unlocked_assets?.split(";").includes(asset)) {
+    const saved = await api.upsert(email, (p, existing) => {
+      if (existing) verify(p);
+      else if (contact) throw deny;
+      return {
+        ...(!existing && { lifecyclestage: "subscriber" }),
+        suite_last_interaction_type: "gated_content",
+        suite_unlocked_assets: append(p.suite_unlocked_assets, asset),
+      };
+    });
+    if (!saved?.id) throw deny;
+  }
+  return resource(url);
 }

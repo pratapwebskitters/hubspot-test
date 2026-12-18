@@ -36,7 +36,9 @@ async function setup(t, transport, env = {}) {
 }
 test("Railway health probes do not call HubSpot or expose credentials", async (t) => {
   let calls = 0;
-  const get = await setup(t, () => { calls++; });
+  const get = await setup(t, () => {
+    calls++;
+  });
   const response = await get("health");
   assert.equal(response.status, 200);
   assert.equal(response.headers.get("cache-control"), "no-store");
@@ -116,7 +118,7 @@ test("signed known contact still requires the correct lifecycle stage", async (t
         return json({
           results: [{ id: "3", properties: { email, lifecyclestage } }],
         });
-      if (opts.method === "PATCH") return json({});
+      if (opts.method === "PATCH") return json({ id: "3" });
       throw Error("Unexpected API");
     },
     { GATE_SIGNING_SECRET: secret },
@@ -127,9 +129,9 @@ test("signed known contact still requires the correct lifecycle stage", async (t
   const input = { email, asset, expires, proof };
   assert.equal((await post("gate-unlock", input)).status, 403);
   lifecyclestage = "customer";
-  assert.deepEqual(await (await post("gate-unlock", input)).json(), {
-    url: "https://example.com/resources/retention.pdf",
-  });
+  const granted = await (await post("gate-unlock", input)).json();
+  assert.match(granted.sample, /retention playbook/);
+  assert.equal(granted.url, undefined);
 });
 test("booking associates the owner and contact and replays without a second meeting", async (t) => {
   const writes = [];
@@ -153,10 +155,13 @@ test("booking associates the owner and contact and replays without a second meet
   assert.equal((await (await post("booking-slot")).json()).slots.length, 2);
   assert.deepEqual(
     writes.map(([name]) => name),
-    ["9", "meetings"],
+    ["9", "meetings", "notes"],
   );
   assert.equal(writes[1][1].properties.hubspot_owner_id, "7");
   assert.equal(writes[1][1].associations[0].to.id, "9");
+  assert.equal(writes[2][1].associations[0].to.id, "9");
+  assert.equal(writes[2][1].associations[0].types[0].associationTypeId, 202);
+  assert.match(writes[2][1].properties.hs_note_body, /CRM audit/);
 });
 
 test("CRM-only provisioning never requests HubDB", async () => {
@@ -280,7 +285,137 @@ test("Railway requires durable storage and listens on the assigned port", () => 
   const env = { RAILWAY_SERVICE_ID: "test", PORT: "8080", DATA_DIR: "/data" };
   assert.throws(() => runtime(env), /persistent Railway volume/);
   assert.deepEqual(runtime({ ...env, RAILWAY_VOLUME_MOUNT_PATH: "/data" }), {
-    host: "0.0.0.0", port: 8080, file: "/data/requests.sqlite"
+    host: "0.0.0.0",
+    port: 8080,
+    file: "/data/requests.sqlite",
   });
   assert.equal(runtime({}).host, "localhost");
+});
+
+test("two customers racing for one slot produce one meeting, one note and one conflict", async (t) => {
+  const writes = [];
+  const post = await setup(t, async (url, o) => {
+    if (url.includes("/owners/"))
+      return json({ results: [{ id: "1", email }] });
+    if (url.endsWith("/search")) return json({ results: [] });
+    writes.push(url.split("/").pop());
+    return json({ id: "110" });
+  });
+  const results = await Promise.all(
+    [email, "second@example.com"].map((email) =>
+      post("booking-slot", { email, rowId: "2" }),
+    ),
+  );
+  assert.deepEqual(results.map((r) => r.status).sort(), [200, 409]);
+  assert.deepEqual(writes, ["contacts", "meetings", "notes"]);
+  assert.ok(
+    !(await (await post("booking-slot")).json()).slots.some(
+      (s) => s.rowId === "2",
+    ),
+  );
+});
+test("calendar conflict leaves capacity untouched", async (t) => {
+  const post = await setup(t, async (url) =>
+    json({ results: [{ id: "7", email }] }),
+  );
+  assert.equal((await post("booking-slot", { email, rowId: "1" })).status, 409);
+  assert.equal((await (await post("booking-slot")).json()).slots.length, 3);
+});
+test("a signed subscriber invite creates a contact once, appends slugs and rejects replay for another identity", async (t) => {
+  const key = "signed-test-key-".repeat(3);
+  const asset = "automation-preview";
+  const expires = Math.floor(Date.now() / 1000) + 600;
+  const proof = createHmac("sha256", key)
+    .update(JSON.stringify([email, asset, expires]))
+    .digest("hex");
+  const payload = { email, asset, expires, proof };
+  let contact,
+    creates = 0,
+    updates = 0;
+  const post = await setup(
+    t,
+    async (url, o) => {
+      if (url.endsWith("/search"))
+        return json({ results: contact ? [contact] : [] });
+      const { properties } = JSON.parse(o.body);
+      if (o.method === "PATCH") {
+        updates++;
+        Object.assign(contact.properties, properties);
+      } else {
+        creates++;
+        contact = { id: "10", properties };
+      }
+      return json(contact);
+    },
+    { GATE_SIGNING_SECRET: key },
+  );
+  for (const change of [
+    { email: "second@example.com" },
+    { asset: "pipeline-guide" },
+    { expires: expires - 1000 },
+  ]) {
+    const r = await post("gate-unlock", { ...payload, ...change });
+    assert.equal(r.status, 403);
+    assert.doesNotMatch(await r.text(), /https:/);
+  }
+  assert.equal(creates, 0);
+  for (let i = 0; i < 2; i++)
+    assert.equal((await post("gate-unlock", payload)).status, 200);
+  assert.equal(creates, 1);
+  assert.equal(updates, 0);
+  assert.equal(contact.properties.suite_unlocked_assets, asset);
+  assert.equal(contact.properties.lifecyclestage, "subscriber");
+  contact.properties.suite_unlocked_assets = "guide";
+  assert.equal((await post("gate-unlock", payload)).status, 200);
+  assert.equal(
+    contact.properties.suite_unlocked_assets,
+    "guide;automation-preview",
+  );
+  assert.equal(updates, 1);
+});
+
+test("real resource URLs stay private until Contact verification and CRM update succeed", async (t) => {
+  const app = createApp(
+    { PRIVATE_APP_ACCESS_TOKEN: "mock", GATE_SIGNING_SECRET: "x".repeat(32) },
+    ":memory:",
+    async (url, o) => {
+      if (url.endsWith("/search"))
+        return json({
+          results: [{ id: "1", properties: { email, lifecyclestage: "lead" } }],
+        });
+      assert.equal(o.method, "PATCH");
+      assert.equal(
+        JSON.parse(o.body).properties.suite_unlocked_assets,
+        "pipeline-guide",
+      );
+      return json({ id: "1" });
+    },
+  );
+  const { store } = app.locals;
+  const url = "https://files.example.org/guide.pdf";
+  store.db
+    .prepare("UPDATE suite_gated_assets SET resource_url=? WHERE id=1")
+    .run(url);
+  const server = app.listen(0, "127.0.0.1");
+  await once(server, "listening");
+  t.after(() => {
+    server.close();
+    store.close();
+  });
+  const base = "http://127.0.0.1:" + server.address().port + "/api/";
+  assert.ok(!(await (await fetch(base + "gated-assets")).text()).includes(url));
+  const asset = "pipeline-guide",
+    expires = Math.floor(Date.now() / 1000) + 120;
+  const proof = createHmac("sha256", "x".repeat(32))
+    .update(JSON.stringify([email, asset, expires]))
+    .digest("hex");
+  const res = await fetch(base + "gate-unlock", {
+    method: "POST",
+    headers: {
+      origin: "http://localhost:5173",
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({ email, asset, expires, proof }),
+  });
+  assert.deepEqual(await res.json(), { url });
 });
