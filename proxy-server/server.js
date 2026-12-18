@@ -78,7 +78,11 @@ export function createApp(
   app.disable("x-powered-by");
   app.get("/api/health", (_, res) => {
     store.db.prepare("SELECT id FROM suite_events LIMIT 1").get();
-    res.set("Cache-Control", "no-store").json({ok:true, configured:!!env.PRIVATE_APP_ACCESS_TOKEN});
+    res.set("Cache-Control", "no-store").json({
+      ok: true,
+      configured: !!env.PRIVATE_APP_ACCESS_TOKEN,
+      crmAtStartup: app.locals.crmAtStartup,
+    });
   });
   app.use(
     "/api",
@@ -206,6 +210,15 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   process.umask(0o077);
   const {port,host,file} = runtime(process.env);
   const app = createApp(process.env, file);
+  if (process.env.RAILWAY_SERVICE_ID && process.env.PRIVATE_APP_ACCESS_TOKEN) {
+    // One read per boot. Public probes must not consume CRM API quota.
+    client().request("/crm/v3/properties/contacts/suite_last_interaction_type")
+      .then((field) => { app.locals.crmAtStartup = field.groupName === "cms_suite_activity"; })
+      .catch((error) => {
+        app.locals.crmAtStartup = false;
+        console.warn("CRM startup check failed", error.status ?? "network");
+      });
+  }
   const server = app.listen(port, host, () =>
     console.log("Listening on port", port),
   );

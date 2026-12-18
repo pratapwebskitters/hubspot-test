@@ -1,4 +1,4 @@
 {
   "label": "CMS CRM Suite",
-  "api_base_url": "http://localhost:3000/api"
+  "api_base_url": "https://pmorix-api-production.up.railway.app/api"
 }

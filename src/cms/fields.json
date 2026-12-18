@@ -5,10 +5,11 @@
     "type": "choice",
     "display": "select",
     "choices": [
+      ["https://pmorix-api-production.up.railway.app/api", "Hosted API (Railway)"],
       ["http://localhost:3000/api", "Local development"],
       ["/api", "Same-domain proxy (/api)"]
     ],
     "required": true,
-    "default": "http://localhost:3000/api"
+    "default": "https://pmorix-api-production.up.railway.app/api"
   }
 ]

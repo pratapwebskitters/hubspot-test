@@ -17,6 +17,14 @@ If the CLI has no account, run `hs account auth --account YOUR_ACCOUNT_ID --name
 
 The HubSpot connection in chat handles CRM requests. The local hubspot-dev MCP server uses the CLI for developer tasks. Open a fresh Codex session if the server isn't visible after setup.
 
+## Hosted API
+
+Railway builds the root Dockerfile from main. The image runs the isolated tests and excludes local credentials and SQLite files. Attach one volume at /data to the single replica before deploying. The proxy stores inventory and the request journal in /data/requests.sqlite. Never put this database in Git. Back up the volume before schema changes.
+
+Configure PORT=8080, PRIVATE_APP_ACCESS_TOKEN, DEAL_PIPELINE, DEAL_STAGE, JOURNAL_NAMESPACE and ALLOWED_ORIGINS in Railway. Use exact HTTPS origins separated by commas. Configure QUOTE_PRICES_CENTS before collecting real quotes. The gate requires separate signing credentials and an identity provider.
+
+Check [hosted health](https://pmorix-api-production.up.railway.app/api/health). The crmAtStartup flag reports the last boot-time read of the suite Contact property. This is independent of the database health check. The public GET endpoints expose only sample inventory and catalog information. Treat all POSTs as real submissions.
+
 ## Phase 2 local setup
 
 Use Node 22.13+ and a recent HubSpot CLI. The active source directories are `src/app` and `src/cms`. From the project root, run the following commands.
@@ -41,7 +49,7 @@ The Services and workshops page template uses two drag-and-drop modules. Configu
 
 ## HTTP contract
 
-The theme editor reads `src/cms/fields.json` as `theme.api_base_url`. HubSpot supports a choice selector here. Local development is the default. Select /api only if a proxy is routed on the same domain. For a separately hosted backend, add its HTTPS API base URL as a choice, deploy, and select it in the theme editor. Hosted pages need an accessible HTTPS proxy and a matching origin. For local tests send JSON with an allowed Origin, email, and an optional empty website honeypot.
+The theme editor reads `src/cms/fields.json` as `theme.api_base_url`. HubSpot supports a choice selector here. The hosted Railway API is the default. Choose Local development for testing on localhost. Select /api only if a proxy is routed on the same domain. For a separately hosted backend, add its HTTPS API base URL as a choice, deploy, and select it in the theme editor. Hosted pages need an accessible HTTPS proxy and a matching origin. For local tests send JSON with an allowed Origin, email, and an optional empty website honeypot.
 
 - GET /api/events returns upcoming events with remaining counts. The module refreshes every 30 seconds and after submission.
 - GET /api/gated-assets lists public card fields only. Private URLs are loaded only after verification.
