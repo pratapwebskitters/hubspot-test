@@ -1,0 +1,40 @@
+name: Deploy HubSpot app project
+'on':
+  push:
+    branches: [main]
+    paths:
+      - 'src/app/**'
+      - 'hsproject.json'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: hubspot-project-main
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - name: Install pinned HubSpot CLI
+        run: npm install --global @hubspot/cli@8.21.0
+      - name: Validate and upload app project
+        env:
+          HUBSPOT_ACCOUNT_ID: ${{ vars.HUBSPOT_ACCOUNT_ID }}
+          HUBSPOT_PERSONAL_ACCESS_KEY: ${{ secrets.HUBSPOT_PERSONAL_ACCESS_KEY }}
+        run: |
+          : "${HUBSPOT_ACCOUNT_ID:?Set the HubSpot account ID repository variable}"
+          : "${HUBSPOT_PERSONAL_ACCESS_KEY:?Set the HubSpot personal access key repository secret}"
+          hs project validate --use-env
+          hs project upload --use-env --force
