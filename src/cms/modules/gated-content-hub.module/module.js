@@ -1,32 +1,206 @@
 window.SuiteAPI.mount(
   ".suite-library",
-  async ({ root, form, button, request, message }) => {
+  async ({ root, form, button, request, message, profile, welcome }) => {
     const cards = root.querySelector(".library-items"),
-      result = root.querySelector(".library-result");
+      result = root.querySelector(".library-result"),
+      help = root.querySelector(".library-help"),
+      back = root.querySelector(".library-back");
+    const fields = form.elements,
+      label = button.textContent.trim();
     const key = "pmorix.unlocked.v1";
-    const seen = new Set();
-    try {
-      const saved = JSON.parse(localStorage.getItem(key) || "[]");
-      if (Array.isArray(saved))
-        saved.filter((x) => typeof x === "string").forEach((x) => seen.add(x));
-    } catch {
-      /* Storage can be unavailable in private browsing. */
-    }
-    let fileUrl;
+    let me,
+      assets,
+      selected,
+      checking = false,
+      file,
+      busy = false;
     function clear() {
-      if (fileUrl) URL.revokeObjectURL(fileUrl);
-      fileUrl = null;
+      if (file) URL.revokeObjectURL(file);
+      file = null;
       result.hidden = true;
       result.replaceChildren();
       message("");
     }
     window.addEventListener("pagehide", clear);
-    let assets;
+    const access = (slug) => me.access?.find((x) => x.asset === slug);
+    function render() {
+      root.querySelector(".library-access").hidden = false;
+      const info = access(selected);
+      const names = me.verified
+        ? info?.missing || []
+        : !me.delivery
+          ? ["email", "code"]
+          : checking
+            ? ["code"]
+            : ["email", "firstname"];
+      for (const name of [
+        "email",
+        "firstname",
+        "company",
+        "jobtitle",
+        "phone",
+        "code",
+      ]) {
+        const el = fields[name];
+        el.required = names.includes(name);
+        el.disabled = !el.required || busy;
+        el.parentElement.hidden = !el.required;
+      }
+      for (const radio of cards.querySelectorAll("input")) {
+        const a = access(radio.value);
+        radio.disabled = busy || (me.verified && !a?.eligible);
+        radio.parentElement.querySelector("em").textContent = !me.verified
+          ? "Verify to access"
+          : !a?.eligible
+            ? "Restricted"
+            : a.missing.length
+              ? "Complete your profile"
+              : "Ready to open";
+      }
+      back.hidden = !checking;
+      back.disabled = busy;
+      button.disabled = busy || !selected || (me.verified && !info?.eligible);
+      button.textContent =
+        me.verified || !me.delivery
+          ? label
+          : checking
+            ? "Verify email"
+            : "Email me a code";
+      help.textContent = me.verified
+        ? !selected
+          ? "Choose an available resource."
+          : names.length
+            ? "Complete the missing details to open this resource."
+            : "Your access is verified."
+        : !me.delivery
+          ? "Email delivery is currently unavailable. Use your signed invitation code."
+          : checking
+            ? "Enter the six-digit code sent to " +
+              fields.email.value +
+              ". It expires in 10 minutes."
+            : "We’ll send a one-time verification code to your email.";
+    }
+    function reveal({ sample, url }, asset) {
+      const a = document.createElement("a");
+      if (typeof sample === "string") {
+        file = URL.createObjectURL(
+          new Blob([sample], { type: "text/plain;charset=utf-8" }),
+        );
+        a.href = file;
+        a.download = asset + ".txt";
+        a.textContent =
+          "Download " + assets.find((x) => x.asset_slug === asset).title;
+      } else {
+        const link = new URL(url);
+        if (link.protocol !== "https:" || link.username || link.password)
+          throw Error();
+        a.href = link.href;
+        a.rel = "noopener noreferrer";
+        a.target = "_blank";
+        a.textContent =
+          "Open " + assets.find((x) => x.asset_slug === asset).title + " ↗";
+      }
+      result.replaceChildren(a);
+      result.hidden = false;
+      try {
+        const saved = JSON.parse(localStorage.getItem(key) || "[]");
+        localStorage.setItem(
+          key,
+          JSON.stringify([...new Set([...saved, asset])]),
+        );
+      } catch {}
+    }
+    async function run(automatic = false) {
+      if (busy || !selected) return;
+      clear();
+      const data = Object.fromEntries(new FormData(form));
+      busy = true;
+      render();
+      try {
+        if (!me.verified && me.delivery) {
+          const email = fields.email.value,
+            firstname = fields.firstname.value,
+            website = data.website;
+          if (!checking) {
+            await request("session/start", { email, website });
+            checking = true;
+            return;
+          }
+          me = await request("session/verify", {
+            email,
+            firstname,
+            website,
+            code: data.code.trim(),
+          });
+          checking = false;
+          fields.code.value = "";
+          document.querySelector(".suite-welcome")?.remove();
+          welcome(me);
+          if (!access(selected)?.eligible) {
+            selected = null;
+            cards.querySelector(":checked").checked = false;
+            message(
+              "This resource requires a different membership level.",
+              true,
+            );
+            return;
+          }
+          if (access(selected).missing.length) return;
+        }
+        const payload = {
+          asset: selected,
+          email: me.email || data.email,
+          website: data.website,
+        };
+        if (!me.verified) {
+          const m = /^(\d{10})\.([a-f0-9]{64})$/.exec(data.code.trim());
+          if (!m) {
+            message("Enter your complete invitation code.", true);
+            return;
+          }
+          Object.assign(payload, {
+            email: data.email,
+            expires: Number(m[1]),
+            proof: m[2],
+          });
+        } else {
+          for (const k of access(selected).missing) payload[k] = data[k];
+        }
+        const granted = await request("gate-unlock", payload);
+        if (granted.missing) {
+          access(selected).missing = granted.missing;
+          return;
+        }
+        fields.code.value = "";
+        reveal(granted, selected);
+        if (me.verified && !automatic) {
+          const refreshed = await request("session/profile");
+          if (refreshed.verified) {
+            me = refreshed;
+            document.querySelector(".suite-welcome")?.remove();
+            welcome(me);
+          }
+        }
+      } catch (e) {
+        message(
+          e.status === 429
+            ? "Please wait before requesting another code."
+            : e.status === 403
+              ? "Access denied. Check your code or reload to sign in again."
+              : e.status === 400
+                ? "Check the details entered, including your phone number."
+                : "We couldn’t complete that request. Please try again.",
+          true,
+        );
+      } finally {
+        busy = false;
+        render();
+      }
+    }
     try {
-      ({ assets } = await request("gated-assets"));
+      [me, { assets }] = await Promise.all([profile, request("gated-assets")]);
     } catch {
-      cards.textContent =
-        "The library is unavailable. Reload this page to try again.";
+      cards.textContent = "Library unavailable. Reload to try again.";
       return;
     }
     cards.replaceChildren();
@@ -34,102 +208,42 @@ window.SuiteAPI.mount(
       cards.textContent = "No resources are available yet.";
       return;
     }
-    const badges = new Map();
-    for (const asset of assets) {
-      const label = document.createElement("label"),
+    for (const a of assets) {
+      const card = document.createElement("label"),
         radio = document.createElement("input");
       radio.type = "radio";
-      radio.required = true;
+      radio.value = a.asset_slug;
       radio.name = "asset";
-      radio.value = asset.asset_slug;
-      const category = document.createElement("small"),
-        title = document.createElement("strong"),
-        summary = document.createElement("span"),
-        badge = document.createElement("em");
-      category.textContent = asset.category.replaceAll("_", " ");
-      title.textContent = asset.title;
-      summary.textContent = asset.summary;
-      badge.textContent = seen.has(asset.asset_slug)
-        ? "Previously unlocked"
-        : "Access code required";
-      badges.set(asset.asset_slug, badge);
-      label.append(radio, category, title, summary, badge);
-      cards.append(label);
+      card.append(radio);
+      for (const [tag, text] of [
+        ["small", a.category.replaceAll("_", " ")],
+        ["strong", a.title],
+        ["span", a.summary],
+        ["em", ""],
+      ]) {
+        const el = document.createElement(tag);
+        el.textContent = text;
+        card.append(el);
+      }
+      cards.append(card);
     }
-    form.addEventListener("input", () => {
+    cards.onchange = (e) => {
+      selected = e.target.value;
       clear();
-      button.disabled =
-        !cards.querySelector(":checked") || form.hasAttribute("aria-busy");
-    });
-    form.addEventListener("submit", async (e) => {
+      render();
+      if (me.verified && !access(selected).missing.length) run(true);
+    };
+    back.onclick = () => {
+      checking = false;
+      fields.code.value = "";
+      clear();
+      render();
+    };
+    form.onsubmit = (e) => {
       e.preventDefault();
-      if (button.disabled) return;
-      clear();
-      const { email, website, asset, code } = Object.fromEntries(
-        new FormData(form),
-      );
-      const match = /^(\d{10})\.([a-f0-9]{64})$/.exec(code.trim());
-      if (!match) {
-        message("Paste the complete code from your invitation.", true);
-        return;
-      }
-      const chosen = assets.find((a) => a.asset_slug === asset);
-      form.setAttribute("aria-busy", "true");
-      button.disabled = true;
-      message("Checking your access…");
-      try {
-        const { url, sample } = await request("gate-unlock", {
-          email,
-          website,
-          asset,
-          expires: Number(match[1]),
-          proof: match[2],
-        });
-        if (
-          form.elements.email.value !== email ||
-          form.elements.code.value !== code ||
-          form.elements.asset.value !== asset
-        )
-          return;
-        const a = document.createElement("a");
-        if (typeof sample === "string") {
-          fileUrl = URL.createObjectURL(
-            new Blob([sample], { type: "text/plain;charset=utf-8" }),
-          );
-          a.href = fileUrl;
-          a.download = asset + ".txt";
-          a.textContent = "Download " + chosen.title + " (.txt)";
-        } else {
-          const link = new URL(url);
-          if (link.protocol !== "https:" || link.username || link.password)
-            throw Error("Invalid link");
-          a.href = link.href;
-          a.target = "_blank";
-          a.rel = "noopener noreferrer";
-          a.textContent = "Open " + chosen.title + " ↗";
-        }
-        result.replaceChildren(a);
-        result.hidden = false;
-        seen.add(asset);
-        try {
-          localStorage.setItem(key, JSON.stringify([...seen]));
-        } catch {
-          /* The verified link still works. */
-        }
-        badges.get(asset).textContent = "Previously unlocked";
-        form.elements.code.value = "";
-        message("Access verified. Your resource is ready.");
-      } catch (err) {
-        message(
-          err.status === 403
-            ? "Check the email, selected resource and code, or request a new invitation."
-            : "Access could not be confirmed. Please try again.",
-          true,
-        );
-      } finally {
-        form.removeAttribute("aria-busy");
-        button.disabled = false;
-      }
-    });
+      if (!button.disabled) run();
+    };
+    form.oninput = clear;
+    render();
   },
 );

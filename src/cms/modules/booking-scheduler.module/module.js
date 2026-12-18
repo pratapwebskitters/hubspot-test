@@ -1,7 +1,7 @@
 window.SuiteAPI.mount(
   ".suite-booking",
   ({ root, form, button, request, message, submit }) => {
-    const { service, day } = form.elements;
+    const { service, day, party_size } = form.elements;
     const times = root.querySelector(".booking-times");
     const dateLabel = new Intl.DateTimeFormat(undefined, {
       weekday: "short",
@@ -27,6 +27,13 @@ window.SuiteAPI.mount(
       );
       select.disabled = !unique.length;
       if (unique.includes(old)) select.value = old;
+    }
+    function updateParty() {
+      const slot = slots.find(
+        (s) => s.rowId === times.querySelector(":checked")?.value,
+      );
+      party_size.disabled = !slot;
+      party_size.max = slot?.remaining ?? 1;
     }
     function render() {
       const previous = times.querySelector(":checked")?.value;
@@ -65,6 +72,7 @@ window.SuiteAPI.mount(
       }
       if (!visible.length)
         times.textContent = "No open times right now. Please check back later.";
+      updateParty();
       button.disabled =
         !times.querySelector(":checked") || form.hasAttribute("aria-busy");
     }
@@ -75,6 +83,7 @@ window.SuiteAPI.mount(
     service.addEventListener("change", refreshFilters);
     day.addEventListener("change", refreshFilters);
     times.addEventListener("change", () => {
+      updateParty();
       button.disabled = form.hasAttribute("aria-busy");
       message("");
     });
@@ -116,7 +125,11 @@ window.SuiteAPI.mount(
       async (data) => {
         const rowId = times.querySelector(":checked").value;
         const chosen = slots.find((s) => s.rowId === rowId);
-        const result = await request("booking-slot", { ...data, rowId });
+        const result = await request("booking-slot", {
+          ...data,
+          rowId,
+          party_size: party_size.valueAsNumber,
+        });
         const start = new Date(result.start);
         return (
           "Booked " +
@@ -125,12 +138,16 @@ window.SuiteAPI.mount(
           dateLabel.format(start) +
           " at " +
           timeLabel.format(start) +
+          " · Party of " +
+          result.party_size +
           "."
         );
       },
       async () => {
         const input = times.querySelector(":checked");
         if (input) input.checked = false;
+        party_size.value = "1";
+        updateParty();
         loaded = false;
         button.disabled = true;
         await refresh();

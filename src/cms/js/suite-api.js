@@ -1,5 +1,6 @@
 (() => {
   if (window.SuiteAPI) return;
+  const profiles = new Map();
   function mount(selector, setup) {
     const init = () =>
       document.querySelectorAll(selector).forEach((root) => {
@@ -19,13 +20,14 @@
             data
               ? {
                   method: "POST",
+                  credentials: "include",
                   headers: {
                     "Content-Type": "application/json",
                     ...(key ? { "Idempotency-Key": key } : {}),
                   },
                   body: JSON.stringify(data),
                 }
-              : { cache: "no-store" },
+              : { cache: "no-store", credentials: "include" },
           );
           if (!response.ok)
             throw Object.assign(new Error("Request failed"), {
@@ -33,6 +35,40 @@
             });
           return response.json();
         }
+        if (!profiles.has(base))
+          profiles.set(
+            base,
+            request("session/profile").catch(() => ({ verified: false })),
+          );
+        const profile = profiles.get(base);
+        function welcome(p) {
+          if (p.email && !form.elements.email.value)
+            form.elements.email.value = p.email;
+          if (!p.email || document.querySelector(".suite-welcome")) return;
+          const box = document.createElement("div"),
+            signout = document.createElement("button");
+          box.className = "suite-welcome";
+          box.append(
+            p.verified
+              ? ["Welcome back", p.firstname, p.company ? "· " + p.company : ""]
+                  .filter(Boolean)
+                  .join(" ")
+              : "Remembered on this device",
+          );
+          signout.type = "button";
+          signout.textContent = p.verified ? "Sign out" : "Forget email";
+          signout.onclick = async () => {
+            try {
+              await request("session/logout", {});
+              location.reload();
+            } catch {
+              message("Sign-out failed. Try again.", true);
+            }
+          };
+          box.append(signout);
+          (document.querySelector(".suite-intro") || root).append(box);
+        }
+        profile.then(welcome);
         const submit = (send, refresh) =>
           form.addEventListener("submit", async (e) => {
             e.preventDefault();
@@ -44,7 +80,19 @@
             try {
               const text = await send({ email, website });
               message(text);
-              form.elements.email.value = "";
+              form.elements.email.value = email;
+              request("session/profile")
+                .then((p) => {
+                  if (!p.email) return;
+                  document.querySelector(".suite-welcome")?.remove();
+                  welcome(p);
+                  document
+                    .querySelectorAll(".suite-card input[name=email]")
+                    .forEach((el) => {
+                      if (!el.value || el.value === email) el.value = p.email;
+                    });
+                })
+                .catch(() => {});
             } catch (err) {
               message(
                 err.status === 409
@@ -60,7 +108,16 @@
               else button.disabled = false;
             }
           });
-        setup({ root, form, button, request, message, submit });
+        setup({
+          root,
+          form,
+          button,
+          request,
+          message,
+          submit,
+          profile,
+          welcome,
+        });
       });
     if (document.readyState === "loading")
       document.addEventListener("DOMContentLoaded", init, { once: true });

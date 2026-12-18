@@ -148,3 +148,28 @@
     flex-basis: 100%;
   }
 }
+.suite-schedule {
+  margin-top: 1.5rem;
+}
+.suite-welcome {
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+  flex-wrap: wrap;
+  color: var(--teal);
+  margin-top: 1rem;
+  font-weight: 600;
+}
+.suite-welcome button,
+.suite-card button.library-back {
+  font: inherit;
+  background: none;
+  color: var(--teal);
+  border: 0;
+  padding: 0.4rem;
+  text-decoration: underline;
+  cursor: pointer;
+}
+.suite-card [hidden] {
+  display: none !important;
+}

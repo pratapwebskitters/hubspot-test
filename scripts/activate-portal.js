@@ -16,7 +16,7 @@ const pages = [
     "suite-hub",
     "Services and workshops",
     "landing-suite",
-    ["suite-quote", "suite-event"],
+    ["suite-quote", "suite-event", "suite-booking"],
   ],
   ["resource-portal", "Resource portal", "gated-portal", ["suite-library"]],
 ];

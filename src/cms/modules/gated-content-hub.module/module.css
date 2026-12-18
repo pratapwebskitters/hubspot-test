@@ -82,3 +82,16 @@
     grid-template-columns: 1fr;
   }
 }
+.suite-library input:is([type="text"], [type="tel"]) {
+  border: 1px solid #a6bbb5;
+  padding: 0.8rem;
+  width: 100%;
+  display: block;
+  margin-top: 0.4rem;
+  min-height: 48px;
+  border-radius: 0.65rem;
+}
+.library-items label:has(:disabled) {
+  opacity: 0.68;
+  cursor: default;
+}

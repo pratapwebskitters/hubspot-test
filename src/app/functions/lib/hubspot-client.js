@@ -53,6 +53,7 @@ export function client(
       properties: [
         "email",
         "lifecyclestage",
+        "firstname",
         "suite_registered_events",
         "suite_unlocked_assets",
       ],
@@ -84,7 +85,7 @@ export function client(
           crm +
             "/contacts/" +
             encodeURIComponent(email) +
-            "?idProperty=email&properties=email,lifecyclestage,suite_registered_events,suite_unlocked_assets",
+            "?idProperty=email&properties=email,lifecyclestage,firstname,suite_registered_events,suite_unlocked_assets",
         ),
       );
     }

@@ -319,7 +319,7 @@ test("calendar conflict leaves capacity untouched", async (t) => {
     json({ results: [{ id: "7", email }] }),
   );
   assert.equal((await post("booking-slot", { email, rowId: "1" })).status, 409);
-  assert.equal((await (await post("booking-slot")).json()).slots.length, 3);
+  assert.equal((await (await post("booking-slot")).json()).slots.length, 0);
 });
 test("a signed subscriber invite creates a contact once, appends slugs and rejects replay for another identity", async (t) => {
   const key = "signed-test-key-".repeat(3);
@@ -566,4 +566,257 @@ test("a public reservation prevents stale admin resets and deletes", async (t) =
     (await (await request("events/1")).json()).seats_booked,
     old.seats_booked + 1,
   );
+});
+
+async function phaseFive(t, transport, mail) {
+  const app = createApp(
+    {
+      SESSION_SECRET: "s".repeat(64),
+      PRIVATE_APP_ACCESS_TOKEN: "mock",
+      RESEND_API_KEY: "mock",
+      RESEND_FROM: "access@example.com",
+    },
+    ":memory:",
+    transport,
+    mail,
+  );
+  const server = app.listen(0, "127.0.0.1");
+  await once(server, "listening");
+  t.after(() => {
+    server.close();
+    app.locals.store.close();
+  });
+  const request = (route, input, cookie = "") =>
+    fetch("http://127.0.0.1:" + server.address().port + "/api/" + route, {
+      method: input ? "POST" : "GET",
+      headers: {
+        origin: "http://localhost:5173",
+        cookie,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify(input),
+    });
+  return { request, store: app.locals.store };
+}
+test("unverified submissions remember only the typed email, never CRM fields or resources", async (t) => {
+  const { request } = await phaseFive(t, async (url) =>
+    url.endsWith("/search")
+      ? json({
+          results: [
+            {
+              id: "12",
+              properties: {
+                email,
+                firstname: "Private",
+                lifecyclestage: "customer",
+              },
+            },
+          ],
+        })
+      : json({ id: "12" }),
+  );
+  const res = await request("event-register", { email, rowId: "1" });
+  const cookie = res.headers.get("set-cookie").split(";")[0];
+  assert.match(cookie, /^suite_session=/);
+  assert.deepEqual(
+    await (await request("session/profile", undefined, cookie)).json(),
+    { email, verified: false, delivery: true },
+  );
+  assert.equal(
+    (await request("gate-unlock", { email, asset: "retention-study" }, cookie))
+      .status,
+    403,
+  );
+});
+test("single-use email verification, progressive fields, returning visitor, stage downgrade and logout", async (t) => {
+  let record, code;
+  const { request, store } = await phaseFive(
+    t,
+    async (url, o) => {
+      if (url.endsWith("/search"))
+        return json({ results: record ? [record] : [] });
+      if (o.method === "POST")
+        record = { id: "33", properties: JSON.parse(o.body).properties };
+      if (o.method === "PATCH")
+        Object.assign(record.properties, JSON.parse(o.body).properties);
+      return json(record);
+    },
+    async (url, o) => {
+      assert.equal(url, "https://api.resend.com/emails");
+      const data = JSON.parse(o.body);
+      assert.deepEqual(data.to, [email]);
+      code = data.text.match(/\d{6}/)[0];
+      return json({ id: "mail" });
+    },
+  );
+  const start = await request("session/start", { email });
+  assert.equal(start.status, 200);
+  assert.ok(code);
+  assert.ok(!(await start.text()).includes(code));
+  assert.equal((await request("session/start", { email })).status, 429);
+  const payload = { email, firstname: "Asha", code };
+  assert.equal(
+    (await request("session/verify", { ...payload, code: "000000" })).status,
+    403,
+  );
+  assert.equal(record, undefined);
+  const verified = await request("session/verify", payload);
+  assert.equal(verified.status, 200);
+  assert.equal(
+    verified.headers.get("access-control-allow-credentials"),
+    "true",
+  );
+  const header = verified.headers.get("set-cookie");
+  for (const attr of ["HttpOnly", "Secure", "Partitioned", "SameSite=None"])
+    assert.ok(header.includes(attr));
+  const cookie = header.split(";")[0];
+  assert.equal((await request("session/verify", payload)).status, 403);
+  const profile = async (token = cookie) =>
+    (await request("session/profile", undefined, token)).json();
+  assert.equal((await profile(cookie + "x")).verified, false);
+  assert.equal((await profile()).firstname, "Asha");
+  const gate = (asset, extra = {}) =>
+    request("gate-unlock", { email, asset, ...extra }, cookie);
+  assert.ok((await (await gate("automation-preview")).json()).sample);
+  assert.equal((await gate("pipeline-guide")).status, 403);
+  record.properties.lifecyclestage = "lead";
+  record.properties.company = "Known";
+  const missing = await (await gate("pipeline-guide")).json();
+  assert.deepEqual(missing, { missing: ["jobtitle", "phone"] });
+  assert.ok(
+    (
+      await (
+        await gate("pipeline-guide", {
+          company: "Ignored",
+          jobtitle: "Sales",
+          phone: "+1234567890",
+        })
+      ).json()
+    ).sample,
+  );
+  const returning = await profile();
+  assert.equal(returning.company, "Known");
+  assert.equal(returning.phone, undefined);
+  assert.deepEqual(
+    returning.access.find((a) => a.asset === "pipeline-guide").missing,
+    [],
+  );
+  assert.ok((await (await gate("pipeline-guide")).json()).sample);
+  assert.equal(
+    record.properties.suite_unlocked_assets,
+    "automation-preview;pipeline-guide",
+  );
+  assert.equal(
+    (await gate("pipeline-guide", { email: "victim@example.org" })).status,
+    403,
+  );
+  record.properties.lifecyclestage = "subscriber";
+  assert.equal((await gate("pipeline-guide")).status, 403);
+  await request("session/logout", {}, cookie);
+  assert.equal((await profile()).verified, false);
+});
+test("group capacity, simultaneous parties, calendar cache, conflict filtering and live POST recheck", async (t) => {
+  const meetings = [],
+    notes = [];
+  let searches = 0;
+  const { request, store } = await phaseFive(t, async (url, o) => {
+    if (url.includes("/owners/"))
+      return json({ results: [{ id: "2", email }] });
+    if (url.endsWith("meetings/search")) {
+      searches++;
+      return json({ results: meetings });
+    }
+    if (url.endsWith("contacts/search")) return json({ results: [] });
+    const { properties } = JSON.parse(o.body);
+    if (url.endsWith("meetings")) {
+      const m = { id: String(100 + meetings.length), properties };
+      meetings.push(m);
+      return json(m);
+    }
+    if (url.endsWith("notes")) notes.push(properties.hs_note_body);
+    return json({ id: "10" });
+  });
+  store.db.exec("UPDATE suite_booking_slots SET max_bookings=5 WHERE id=1");
+  const slots = async () =>
+    (await (await request("booking-slot")).json()).slots;
+  const book = (email, party_size, rowId = "1") =>
+    request("booking-slot", { rowId, email, party_size });
+  const start = store.slot("2").slot_start;
+  meetings.push({
+    id: "77",
+    properties: {
+      hs_meeting_start_time: new Date(start).toISOString(),
+      hs_meeting_end_time: new Date(start + 600000).toISOString(),
+    },
+  });
+  assert.deepEqual(
+    (await slots()).map((s) => s.rowId),
+    ["1", "3"],
+  );
+  await slots();
+  assert.equal(searches, 1);
+  assert.equal((await book(email, 0)).status, 400);
+  assert.equal((await book(email, 1.5)).status, 400);
+  assert.equal((await book(email, 6)).status, 409);
+  const results = await Promise.all([
+    book(email, 3),
+    book("party@example.org", 3),
+  ]);
+  assert.deepEqual(results.map((r) => r.status).sort(), [200, 409]);
+  assert.equal((await slots())[0].remaining, 2);
+  assert.match(meetings[1].properties.hs_meeting_body, /Attendees: 3/);
+  assert.match(notes[0], /Attendees: 3/);
+  assert.equal((await book("last@example.org", 2)).status, 200);
+  assert.deepEqual(
+    (await slots()).map((s) => s.rowId),
+    ["3"],
+  );
+  const last = store.slot("3").slot_start;
+  meetings.push({
+    id: "99",
+    properties: {
+      hs_meeting_start_time: new Date(last).toISOString(),
+      hs_meeting_end_time: new Date(last + 600000).toISOString(),
+    },
+  });
+  assert.equal((await book(email, 1, "3")).status, 409);
+  assert.equal(store.slot("3").current_bookings, 0);
+});
+test("release the entire party if the CRM rejects the first write", async (t) => {
+  const { request, store } = await phaseFive(t, async (url) =>
+    url.includes("/owners/")
+      ? json({ results: [{ id: "2", email }] })
+      : url.endsWith("/search")
+        ? json({ results: [] })
+        : json({}, { status: 400 }),
+  );
+  store.db.exec("UPDATE suite_booking_slots SET max_bookings=6 WHERE id=1");
+  assert.equal(
+    (await request("booking-slot", { email, party_size: 4, rowId: "1" }))
+      .status,
+    502,
+  );
+  assert.equal(store.slot("1").current_bookings, 0);
+});
+test("verification codes expire and lock after five failed attempts", async (t) => {
+  let code;
+  const { request, store } = await phaseFive(
+    t,
+    () => assert.fail("no CRM call"),
+    async (_, o) => {
+      code = JSON.parse(o.body).text.match(/\d{6}/)[0];
+      return json({});
+    },
+  );
+  await request("session/start", { email });
+  for (let i = 0; i < 5; i++)
+    assert.equal(
+      (await request("session/verify", { email, code: "000000" })).status,
+      403,
+    );
+  assert.equal((await request("session/verify", { email, code })).status, 403);
+  store.db.exec("UPDATE challenges SET expires=0");
+  await request("session/start", { email });
+  store.db.exec("UPDATE challenges SET expires=0");
+  assert.equal((await request("session/verify", { email, code })).status, 403);
 });

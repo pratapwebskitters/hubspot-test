@@ -212,7 +212,7 @@ function edit(row) {
     ? "Use a unique slug. Reusing one can give existing invitations access to a different file."
     : tab === "events"
       ? "Changing counts does not change CRM registrations."
-      : "Use one-to-one slots. Existing owner meetings block overlapping times.";
+      : "Choose a capacity above one for groups. Other calendar commitments block overlapping times.";
   for (const [field, label, type = "text", initial = ""] of fields) {
     const wrap = node("label", label);
     const el = document.createElement(

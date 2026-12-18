@@ -6,13 +6,18 @@
       <legend>Available resources</legend>
       <div class="library-items">Loading the library…</div>
     </fieldset>
-    <div class="library-access">
-      <label>Email on your invitation<input name="email" type="email" maxlength="254" required autocomplete="email" placeholder="you@example.com"></label>
-      <label>Access code<input name="code" type="password" autocomplete="off" maxlength="80" required placeholder="Paste your 15-minute code"></label>
+    <p class="library-help"></p>
+    <div class="library-access" hidden>
+      <label>Email<input name="email" type="email" maxlength="254" autocomplete="email" placeholder="you@example.com"></label>
+      <label>First name<input name="firstname" type="text" maxlength="100" autocomplete="given-name"></label>
+      <label>Verification code<input name="code" type="password" maxlength="80" autocomplete="one-time-code"></label>
+      <label>Company<input name="company" type="text" maxlength="100" autocomplete="organization"></label>
+      <label>Job title<input name="jobtitle" type="text" maxlength="100" autocomplete="organization-title"></label>
+      <label>Phone<input name="phone" type="tel" minlength="7" maxlength="30" autocomplete="tel"></label>
       <label class="suite-trap" aria-hidden="true">Website<input name="website" autocomplete="off" tabindex="-1"></label>
-      <button type="submit" disabled>{{ module.submit_label|escape_html }} <span aria-hidden="true">→</span></button>
+      <button type="submit" disabled>{{ module.submit_label|escape_html }}</button>
     </div>
-    <p class="library-help">Use the code for the selected resource. Previously opened resources still require verification.</p>
+    <button class="library-back" type="button" hidden>Change email or resend code</button>
     <p role="status" aria-live="polite"></p>
     <div class="library-result" hidden></div>
   </form>

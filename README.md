@@ -11,7 +11,7 @@ hs cms list @hubspot --account YOUR_ACCOUNT_ID
 codex mcp get hubspot-dev
 ```
 
-The CMS check lists built-in assets. During setup, listing the root directory returned HTTP 404, so custom assets remain unverified.
+Check uploaded templates with `hs cms list cms-crm-suite/templates`.
 
 If the CLI has no account, run `hs account auth --account YOUR_ACCOUNT_ID --name pmorix --default` in Terminal and follow HubSpot's instructions.
 
@@ -55,9 +55,9 @@ The theme editor reads `src/cms/fields.json` as `theme.api_base_url`. HubSpot su
 - GET /api/gated-assets lists public card fields only. Private URLs are loaded only after verification.
 - GET /api/quote-catalog returns prices in USD cents. An empty catalog uses sample rates of $350 for a CRM audit, $900 for pipeline setup and $250 for training.
 - POST /api/quote-submit accepts items such as `[{"sku":"basic","quantity":2}]` and an Idempotency-Key header of 8–128 letters, digits, underscores or hyphens. Set QUOTE_PRICES_CENTS to a JSON map such as `{"basic":1050}` and confirm DEAL_PIPELINE and DEAL_STAGE. The server calculates the amount and saves an itemized note.
-- POST /api/event-register and /api/booking-slot accept a numeric SQLite rowId as a string. One registration per email and row. Slots check for overlapping owner meetings, so use one-to-one slots for now.
+- POST /api/event-register and /api/booking-slot accept a numeric SQLite rowId as a string. One registration per email and row. Bookings accept an optional positive integer `party_size` (default 1). Group slots accept multiple parties until full.
 - GET /api/booking-slot?date=2027-01-15&service=Consultation filters available SQLite slots by UTC day and service. Both filters are optional. POST rechecks CRM calendar conflicts. Set BOOKING_OWNER_EMAIL when more than one owner exists.
-- POST /api/gate-unlock also requires asset, expires (Unix seconds within 15 minutes), and proof. A trusted identity service must first verify email ownership, then sign JSON.stringify([normalizedEmail,asset,expires]) with HMAC-SHA256 and return lowercase hex. Use a random GATE_SIGNING_SECRET of at least 32 characters. A signed invitation can create a new subscriber for subscriber-level access. Higher tiers require an eligible existing Contact. Unknown required stages are denied.
+- The invitation fallback for POST /api/gate-unlock requires asset, expires (Unix seconds within 15 minutes), and proof. A trusted identity service must first verify email ownership, then sign JSON.stringify([normalizedEmail,asset,expires]) with HMAC-SHA256 and return lowercase hex. Use a random GATE_SIGNING_SECRET of at least 32 characters. A signed invitation can create a new subscriber for subscriber-level access. Higher tiers require an eligible existing Contact. Unknown required stages are denied.
 
 ## Concurrency and recovery
 
@@ -65,11 +65,11 @@ Run one local proxy for ordered Contact updates. SQLite uses BEGIN IMMEDIATE and
 
 ## Booking and gated resources
 
-Use the Booking and Gated Portal templates or add their modules to a drag-and-drop area. Booking shows visitor-local times, refreshes availability every 30 seconds while visible and records a Contact, Meeting and Note. Each seeded slot is one-to-one.
+Use the Booking and Gated Portal templates or add their modules to a drag-and-drop area. Booking shows visitor-local times, refreshes availability every 30 seconds while visible and records a Contact, Meeting and Note. Each seeded slot is one-to-one. Set capacity above one in /admin to allow groups. The API caches owner calendar windows for 15 seconds, then checks again on submission. Only meetings linked to the same group slot and exact time window can overlap. Group size is recorded in the Meeting and Note.
 
 For manual invitations, first verify the recipient's email ownership. From the repository root run `node scripts/issue-gate-code.js automation-preview` and enter that address. Deliver the resulting code privately to the verified recipient. The code works for that email and resource for 15 minutes. The utility sends no mail. Other seeded slugs are `pipeline-guide` (lead) and `retention-study` (customer).
 
-The three placeholder links serve demo text files after verification. Replace the SQLite resource URLs with HTTPS links for real content. The portal stores only previously opened slugs and checks access again after reload. Use expiring URLs or authenticated file hosting if copied links must also be protected.
+The three placeholder links serve demo text files after verification. Replace the SQLite resource URLs with HTTPS links for real content. The portal stores only opened slugs in localStorage. Verified sessions refresh their CRM access after reload. Use expiring URLs or authenticated file hosting if copied links must also be protected.
 
 ## CRM journey card
 
@@ -92,3 +92,11 @@ Dates use your browser's local time and are stored as UTC milliseconds. Reset ch
 ### API
 
 Send `x-admin-key` with every request and use JSON for writes. The three collections are `/api/admin/events`, `/api/admin/booking-slots` and `/api/admin/gated-assets`. GET lists all rows, including inactive or past items. POST creates a row using the column names in [the inventory schema](schemas/hubdb-schemas.json). Use GET, PUT (changed fields only) or DELETE with `/<id>` appended. PUT and DELETE also accept an ID in the JSON body or query string on the collection route. Send the latest row's revision in a quoted `If-Match` header to reject stale edits with HTTP 409. The dashboard does this automatically. For example, PUT `{"seats_booked":0}` to an event or `{"current_bookings":0}` to a slot to reset it.
+
+## Phase 5 visitor access
+
+Configure `SESSION_SECRET` (32 random bytes or more), `RESEND_API_KEY` (sending only) and `RESEND_FROM` (a sender on a verified domain) in the Railway service. Keep them server-side. Without the Resend pair the portal offers the signed invitation fallback. The email flow uses POST /api/session/start and /api/session/verify with a six-digit code. Codes expire after ten minutes, allow five guesses and are consumed once. Codes are never returned to the browser or stored in plaintext.
+
+A successful public form remembers the visitor's own submitted email for one day. It never authorizes reading another person's Contact. After verifying email, the visitor has a seven-day signed, Secure, partitioned HttpOnly cookie bound to the Contact ID and email. GET /api/session/profile rechecks the Contact, and POST /api/session/logout revokes the session. Use credentialed fetch from an allowlisted origin. Browsers that block cross-site cookies may require a same-site proxy.
+
+The portal requests first name and email initially, then asks only for missing company, job title and phone for tiers above subscriber. The server checks lifecycle eligibility before releasing a resource and never promotes an existing Contact to unlock it. Selecting an eligible resource with complete details opens access immediately. Codes are sent only when requested through the verification form. To test locally, use the environment example and a localhost origin in ALLOWED_ORIGINS.

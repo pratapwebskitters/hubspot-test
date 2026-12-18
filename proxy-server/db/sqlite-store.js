@@ -208,7 +208,20 @@ export function openStore(file = ":memory:", owner = "") {
       "is_active=1 AND slot_start>?",
     ],
   };
-  function reserve(table, id) {
+  db.exec(
+    "CREATE TABLE IF NOT EXISTS suite_slot_meetings (meeting_id TEXT PRIMARY KEY, slot_id INTEGER NOT NULL)",
+  );
+  const rememberMeeting = (id, slot) =>
+    db
+      .prepare("INSERT INTO suite_slot_meetings VALUES (?,?)")
+      .run(String(id), slot);
+  const meetingSlot = (id) =>
+    db
+      .prepare("SELECT slot_id FROM suite_slot_meetings WHERE meeting_id=?")
+      .get(String(id))?.slot_id;
+  function reserve(table, id, amount = 1) {
+    if (!Number.isSafeInteger(amount) || amount < 1)
+      throw failure(400, "Invalid group size");
     if (!Object.hasOwn(rules, table)) throw failure(400, "Invalid inventory");
     const [used, max, open] = rules[table];
     return transaction(() => {
@@ -219,14 +232,14 @@ export function openStore(file = ":memory:", owner = "") {
           used +
           "=" +
           used +
-          "+1 WHERE id=? AND " +
+          "+? WHERE id=? AND " +
           open +
           " AND " +
           used +
-          "<" +
+          "+?<= " +
           max,
       );
-      if (!update.run(id, Date.now()).changes)
+      if (!update.run(amount, id, Date.now(), amount).changes)
         throw failure(409, "Unavailable");
       return () =>
         transaction(() =>
@@ -238,11 +251,11 @@ export function openStore(file = ":memory:", owner = "") {
                 used +
                 "=" +
                 used +
-                "-1 WHERE id=? AND " +
+                "-? WHERE id=? AND " +
                 used +
-                ">0",
+                ">=?",
             )
-            .run(id),
+            .run(amount, id, amount),
         );
     });
   }
@@ -254,6 +267,8 @@ export function openStore(file = ":memory:", owner = "") {
     assets,
     asset,
     slot,
+    rememberMeeting,
+    meetingSlot,
     reserve,
     close: () => db.close(),
   };

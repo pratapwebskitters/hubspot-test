@@ -1,3 +1,4 @@
+import { visitors } from "./visitor.js";
 import { mountAdmin } from "./admin.js";
 import { openStore } from "./db/sqlite-store.js";
 import { createHash } from "node:crypto";
@@ -63,6 +64,7 @@ export function createApp(
   env = process.env,
   file = ":memory:",
   transport = fetch,
+  mailTransport = fetch,
 ) {
   const app = express();
   if (env.RAILWAY_SERVICE_ID) app.set("trust proxy", 1);
@@ -77,6 +79,14 @@ export function createApp(
   const queue = serial();
   const api = client(env.PRIVATE_APP_ACCESS_TOKEN, transport);
   app.disable("x-powered-by");
+  const schedule = booking.schedule(api, env, store);
+  app.use("/api/admin/booking-slots", (req, res, next) => {
+    if (req.method !== "GET")
+      res.on("finish", () => {
+        if (res.statusCode < 300) schedule.clear();
+      });
+    next();
+  });
   mountAdmin(app, env, store, queue);
   app.get("/api/health", (_, res) => {
     store.db.prepare("SELECT id FROM suite_events LIMIT 1").get();
@@ -100,11 +110,13 @@ export function createApp(
     },
     cors({
       origin: origins,
+      credentials: true,
       methods: ["GET", "POST"],
       allowedHeaders: ["Content-Type", "Idempotency-Key"],
     }),
     express.json({ limit: "16kb" }),
   );
+  const visitor = visitors(app, env, store, api, queue, mailTransport);
   app.get("/api/events", (_, res) => res.json({ events: store.events() }));
   app.get("/api/gated-assets", (_, res) =>
     res.json({ assets: store.assets() }),
@@ -112,9 +124,9 @@ export function createApp(
   app.get("/api/quote-catalog", (_, res) =>
     res.json({ prices: quote.catalog(env) }),
   );
-  app.get("/api/booking-slot", (req, res) => {
+  app.get("/api/booking-slot", async (req, res) => {
     const input = booking.query.parse(req.query);
-    res.json({ slots: store.slots(input) });
+    res.json({ slots: await schedule.list(input) });
   });
   for (const [route, handler] of Object.entries({
     "quote-submit": quote,
@@ -123,11 +135,16 @@ export function createApp(
     "gate-unlock": gate,
   })) {
     app.post("/api/" + route, async (req, res) => {
+      if (handler === gate && req.body?.proof === undefined)
+        return res.json(await queue(() => visitor.unlock(req)));
       const input = handler.schema.parse(req.body);
       if (!env.PRIVATE_APP_ACCESS_TOKEN) throw failure(503, "Token missing");
       // Never cache a protected URL. Re-check signed identity and entitlement every time.
-      if (handler === gate)
-        return res.json(await queue(() => gate.handle(input, api, env, store)));
+      if (handler === gate) {
+        const granted = await queue(() => gate.handle(input, api, env, store));
+        visitor.issue(req, res, input.email);
+        return res.json(granted);
+      }
       const key = handler === quote ? req.get("Idempotency-Key") : input.rowId;
       if (handler === quote && !/^[a-zA-Z0-9_-]{8,128}$/.test(key || ""))
         throw failure(400, "Missing key");
@@ -162,9 +179,14 @@ export function createApp(
               }
             },
           );
-          return handler.handle(input, tracked, env, store, hold);
+          return handler
+            .handle(input, tracked, env, store, hold)
+            .finally(() => {
+              if (handler === booking) schedule.clear();
+            });
         }),
       );
+      visitor.issue(req, res, input.email);
       res.json(result);
     });
   }
@@ -200,7 +222,9 @@ export function runtime(env) {
   return {
     port,
     host: hosted ? "0.0.0.0" : "localhost",
-    file: dir ? join(dir, "requests.sqlite") : fileURLToPath(new URL("requests.sqlite", import.meta.url)),
+    file: dir
+      ? join(dir, "requests.sqlite")
+      : fileURLToPath(new URL("requests.sqlite", import.meta.url)),
   };
 }
 
@@ -210,12 +234,15 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
     quiet: true,
   });
   process.umask(0o077);
-  const {port,host,file} = runtime(process.env);
+  const { port, host, file } = runtime(process.env);
   const app = createApp(process.env, file);
   if (process.env.RAILWAY_SERVICE_ID && process.env.PRIVATE_APP_ACCESS_TOKEN) {
     // One read per boot. Public probes must not consume CRM API quota.
-    client().request("/crm/v3/properties/contacts/suite_last_interaction_type")
-      .then((field) => { app.locals.crmAtStartup = field.groupName === "cms_suite_activity"; })
+    client()
+      .request("/crm/v3/properties/contacts/suite_last_interaction_type")
+      .then((field) => {
+        app.locals.crmAtStartup = field.groupName === "cms_suite_activity";
+      })
       .catch((error) => {
         app.locals.crmAtStartup = false;
         console.warn("CRM startup check failed", error.status ?? "network");
