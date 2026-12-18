@@ -1,6 +1,7 @@
 import { openStore } from "./db/sqlite-store.js";
 import { createHash } from "node:crypto";
 import { fileURLToPath } from "node:url";
+import { join } from "node:path";
 import { config } from "dotenv";
 import express from "express";
 import cors from "cors";
@@ -63,6 +64,7 @@ export function createApp(
   transport = fetch,
 ) {
   const app = express();
+  if (env.RAILWAY_SERVICE_ID) app.set("trust proxy", 1);
   const origins = (
     env.ALLOWED_ORIGINS || "http://localhost:3000,http://localhost:5173"
   )
@@ -74,6 +76,10 @@ export function createApp(
   const queue = serial();
   const api = client(env.PRIVATE_APP_ACCESS_TOKEN, transport);
   app.disable("x-powered-by");
+  app.get("/api/health", (_, res) => {
+    store.db.prepare("SELECT id FROM suite_events LIMIT 1").get();
+    res.set("Cache-Control", "no-store").json({ok:true, configured:!!env.PRIVATE_APP_ACCESS_TOKEN});
+  });
   app.use(
     "/api",
     rateLimit({ windowMs: 60000, limit: 60 }),
@@ -92,9 +98,6 @@ export function createApp(
       allowedHeaders: ["Content-Type", "Idempotency-Key"],
     }),
     express.json({ limit: "16kb" }),
-  );
-  app.get("/api/health", (_, res) =>
-    res.json({ ok: true, configured: !!env.PRIVATE_APP_ACCESS_TOKEN }),
   );
   app.get("/api/events", (_, res) => res.json({ events: store.events() }));
   app.get("/api/gated-assets", (_, res) =>
@@ -179,13 +182,32 @@ export function createApp(
   });
   return app;
 }
+export function runtime(env) {
+  const port = Number(env.PORT || 3000);
+  if (!Number.isInteger(port) || port < 1 || port > 65535)
+    throw Error("Invalid PORT");
+  const hosted = env.NODE_ENV === "production" || !!env.RAILWAY_SERVICE_ID;
+  if (env.RAILWAY_SERVICE_ID && env.RAILWAY_VOLUME_MOUNT_PATH !== "/data")
+    throw Error("Attach a persistent Railway volume at /data");
+  const dir = env.RAILWAY_VOLUME_MOUNT_PATH || env.DATA_DIR;
+  if (hosted && !dir) throw Error("Persistent DATA_DIR required");
+  return {
+    port,
+    host: hosted ? "0.0.0.0" : "localhost",
+    file: dir ? join(dir, "requests.sqlite") : fileURLToPath(new URL("requests.sqlite", import.meta.url)),
+  };
+}
+
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   config({
     path: fileURLToPath(new URL(".env", import.meta.url)),
     quiet: true,
   });
-  const file = fileURLToPath(new URL("requests.sqlite", import.meta.url));
-  createApp(process.env, file).listen(3000, "localhost", () =>
-    console.log("http://localhost:3000/api"),
+  process.umask(0o077);
+  const {port,host,file} = runtime(process.env);
+  const app = createApp(process.env, file);
+  const server = app.listen(port, host, () =>
+    console.log("Listening on port", port),
   );
+  process.once("SIGTERM", () => server.close(() => app.locals.store.close()));
 }

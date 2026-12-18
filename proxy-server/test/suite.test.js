@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { once } from "node:events";
 import { createHmac } from "node:crypto";
-import { createApp } from "../server.js";
+import { createApp, runtime } from "../server.js";
 import { client } from "../../src/app/functions/lib/hubspot-client.js";
 import { provision } from "../../scripts/provision-hubdb-and-crm.js";
 const email = "test@example.com";
@@ -264,4 +264,13 @@ test("explicit CRM rejection releases a seat, uncertain writes remain pending", 
   assert.equal((await submit()).status, 502);
   assert.equal((await submit()).status, 409);
   assert.equal(await count(), 7);
+});
+
+test("Railway requires durable storage and listens on the assigned port", () => {
+  const env = { RAILWAY_SERVICE_ID: "test", PORT: "8080", DATA_DIR: "/data" };
+  assert.throws(() => runtime(env), /persistent Railway volume/);
+  assert.deepEqual(runtime({ ...env, RAILWAY_VOLUME_MOUNT_PATH: "/data" }), {
+    host: "0.0.0.0", port: 8080, file: "/data/requests.sqlite"
+  });
+  assert.equal(runtime({}).host, "localhost");
 });
