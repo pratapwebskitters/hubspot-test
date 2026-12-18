@@ -34,6 +34,16 @@ async function setup(t, transport, env = {}) {
       body: JSON.stringify(input),
     });
 }
+test("Railway health probes do not call HubSpot or expose credentials", async (t) => {
+  let calls = 0;
+  const get = await setup(t, () => { calls++; });
+  const response = await get("health");
+  assert.equal(response.status, 200);
+  assert.equal(response.headers.get("cache-control"), "no-store");
+  assert.deepEqual(await response.json(), { ok: true, configured: true });
+  assert.equal(calls, 0);
+});
+
 test("origin, honeypot, payload and signed gate checks run before CRM access", async (t) => {
   let calls = 0;
   const post = await setup(
