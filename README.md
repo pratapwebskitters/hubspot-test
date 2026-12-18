@@ -75,4 +75,4 @@ The three placeholder links serve demo text files after verification. Replace th
 
 Add **CMS customer journey** to the middle column of the desired Contact and Deal record layouts in HubSpot. On Deals the card lists associated Contacts five at a time. Booking timestamps on the card use UTC.
 
-Run `npm ci --prefix src/app/extensions` and `npm test --prefix src/app/extensions` to type-check and test the card. Run `npm test --prefix proxy-server` for isolated API and SQLite tests and `npm --prefix proxy-server run test:live` for read-only HubSpot checks.
+HubSpot requires the package in `src/app/cards`. The `src/app/extensions` symlink points there. Run `npm ci --prefix src/app/cards` and `npm test --prefix src/app/cards` to type-check and test the card. Run `npm test --prefix proxy-server` for isolated API and SQLite tests and `npm --prefix proxy-server run test:live` for read-only HubSpot checks.

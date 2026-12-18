@@ -5,7 +5,7 @@
     "name": "CMS customer journey",
     "description": "Review quotes, registrations, bookings and resource access for the contact or each contact associated with a deal.",
     "location": "crm.record.tab",
-    "entrypoint": "/app/extensions/customer-journey-card.tsx",
+    "entrypoint": "/app/cards/customer-journey-card.tsx",
     "objectTypes": ["contacts", "deals"]
   }
 }
