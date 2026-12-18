@@ -3,6 +3,43 @@
 Use `src/cms/` for the theme and `src/app/` for private app metadata.
 Replace YOUR_ACCOUNT_ID with your HubSpot account ID. Confirm the intended test account before writes. Keep personal access keys in the CLI's user configuration outside this workspace.
 
+## Architecture and release checklist
+
+HubSpot serves the [Suite Hub](https://247346396.hs-sites-na2.com/suite-hub) and [Resource Portal](https://247346396.hs-sites-na2.com/resource-portal). Their four modules use the shared browser client to call Railway. Express validates each operation, reads published module settings and checks SQLite inventory. The proxy writes HubSpot Contacts, Deals, Meetings and Notes using server credentials. Resend delivers verification and calendar messages. The CRM card reads Contact properties directly, including for Contacts associated with a Deal.
+
+1. Use Node 24 and the HubSpot CLI. Run the local setup below. Keep separate credentials for each portal. Install the static app with the scopes in [app metadata](src/app/app-hsmeta.json) and check `hs project app-install-status --account 247346396`. Before provisioning, confirm the private token belongs to that portal.
+2. Run `npm --prefix proxy-server run plan`, then `npm --prefix proxy-server run provision`. The script creates missing properties and reports incompatible definitions. Run `npm --prefix proxy-server run test:live` to confirm CRM reads and the default Deal stage.
+3. Deploy the API with one persistent Railway volume. Use [the environment example](proxy-server/.env.example). Set independent random secrets for signing, sessions and administration. Only the backend receives these secrets. Use the hosted origin in the CMS theme and allow the exact public page origins on Railway.
+4. In GitHub Actions configure the repository variable `HUBSPOT_ACCOUNT_ID` and secret `HUBSPOT_PERSONAL_ACCESS_KEY`. A push to main uploads changed app and theme paths independently. Railway watches backend paths. Run the offline suites and `hs project validate` before pushing. Confirm the HubSpot build and Railway health after deployment.
+5. Publish the two pages with the templates in `cms-crm-suite/templates`. Check with `node scripts/activate-portal.js`. The optional `--publish` flag needs Pages write access for missing pages. If the account only permits reads, publish through HubSpot. Check rendered pages after template changes because existing pages can need republishing.
+6. Set `SUITE_CMS_ORIGIN=https://247346396.hs-sites-na2.com` in Railway once the updated modules are public. Use the HTTPS origin without a trailing slash. The proxy fetches only the canonical paths above, rejects redirects and caches the published markup for 30 seconds. Confirm `GET /api/quote-catalog` contains a revision and `GET /api/booking-slot` returns a party limit. A missing or invalid policy fails closed. Keep one instance of each policy module on its canonical page. The same configuration applies to other pages using the API. Limit publishing rights to trusted staff.
+
+## Page Editor settings
+
+| Module | Settings and effect |
+| --- | --- |
+| Quote | Add 1–25 service tiers and up to 25 one-time add-ons. Set a unique ID, display name and integer USD cents for each. Choose a valid Deal pipeline and matching stage ID from HubSpot. Publish changes to activate them. |
+| Events | Optionally filter by exact event slug, edit confirmation copy and set calendar duration in minutes. The default is 60 minutes. Date, location and capacity come from the admin dashboard. |
+| Booking | Filter by service name and set confirmation copy and the per-party limit. The lower of the limit and live remaining capacity applies. Admin controls service times, duration, owner and capacity. |
+| Gated resources | Choose all resources, above subscriber or off independently for company, job title and phone. Email verification, first name and the asset's minimum lifecycle stage remain in force for the session flow. |
+
+Send the current catalog `revision` and an `items` array with exactly one tier first, followed by distinct add-ons of quantity one. For example, `[{"sku":"crm_audit","quantity":2},{"sku":"follow_up","quantity":1}]` totals $775 at the initial rates. The revision detects stale quotes. Prices and Deal routing come from a server fetch of the published configuration. No price, pipeline, stage or page URL supplied by a shopper is trusted. A stale revision returns 409. Check submission status before retrying. With SUITE_CMS_ORIGIN unset, the local compatibility mode uses the environment price map, default pipeline and default profile rules.
+
+## Campaign data and confirmations
+
+The browser captures the first landing in this tab using sessionStorage key `pmorix.firstTouch.v1`. It sends an encoded JSON `X-Suite-Attribution` header on every module request. Empty values are omitted. UTM values are capped at 120 characters and the referrer at 512. Query strings, credentials and fragments are removed from the referrer. Treat these analytics fields as untrusted user input. Avoid personal data in campaign URLs.
+
+Contact updates write supplied values to `suite_utm_source`, `suite_utm_medium`, `suite_utm_campaign`, `suite_utm_term`, `suite_utm_content` and `suite_referrer`. Existing fields survive absent values. Quote Notes, booking Notes and Meeting descriptions include the escaped attribution for that submission.
+
+Registration and booking responses include an importable UTC calendar file in `ics`. The confirmation link downloads it directly from browser memory. The API reports `accepted` when Resend accepts the message, `download-only` if delivery is disabled for this recipient or `failed` if sending fails. The reservation remains valid in all three cases. Journal replays reuse the original response. Use Resend logs to investigate failed delivery. Calendar files are snapshots and do not synchronize later edits or cancellations.
+
+### Enable public email delivery
+
+1. In [Resend Domains](https://resend.com/domains), add a sending domain or subdomain you own. Keep the current owner-only sender until verification succeeds.
+2. At your DNS provider create the exact DKIM and SPF records shown by Resend, including its specified MX and TXT entries for the sending subdomain. Preserve existing inbound mail settings. Follow [Resend's domain guide](https://resend.com/docs/dashboard/domains/introduction) and verify the records in the dashboard.
+3. Set a sending-only RESEND_API_KEY for the verified domain. Set RESEND_FROM to an address on that domain, remove RESEND_TEST_RECIPIENT and redeploy. Confirm the session profile reports delivery enabled without test mode. Test a verification email and a calendar attachment with a consenting recipient before launch.
+4. In test mode the account owner alone receives verification and confirmation emails. Other registrants still get the browser calendar download. The invitation fallback remains available for gated resources.
+
 ## Read-only checks
 
 ```sh
@@ -21,15 +58,16 @@ The HubSpot connection in chat handles CRM requests. The local hubspot-dev MCP s
 
 Railway builds the root Dockerfile from main. The image runs the isolated tests and excludes local credentials and SQLite files. Attach one volume at /data to the single replica before deploying. The proxy stores inventory and the request journal in /data/requests.sqlite. Never put this database in Git. Back up the volume before schema changes.
 
-Configure PORT=8080, PRIVATE_APP_ACCESS_TOKEN, DEAL_PIPELINE, DEAL_STAGE, JOURNAL_NAMESPACE and ALLOWED_ORIGINS in Railway. Use exact HTTPS origins separated by commas. Configure QUOTE_PRICES_CENTS before collecting real quotes. Set GATE_SIGNING_SECRET locally and on Railway to the same private random value of at least 32 bytes.
+Configure PORT=8080, PRIVATE_APP_ACCESS_TOKEN, DEAL_PIPELINE, DEAL_STAGE, JOURNAL_NAMESPACE and ALLOWED_ORIGINS in Railway. Use exact HTTPS origins separated by commas. Use QUOTE_PRICES_CENTS only when running without the published editor policy. Set GATE_SIGNING_SECRET locally and on Railway to the same private random value of at least 32 bytes.
 
-Check [hosted health](https://pmorix-api-production.up.railway.app/api/health). The crmAtStartup flag reports the last boot-time read of the suite Contact property. This is independent of the database health check. The public GET endpoints expose only sample inventory and catalog information. Treat all POSTs as real submissions.
+Check [hosted health](https://pmorix-api-production.up.railway.app/api/health). The crmAtStartup flag reports the last boot-time read of the suite Contact property. This is independent of the database health check. Public inventory endpoints return the current published catalog and SQLite availability. Treat all POSTs as real submissions.
 
-## Phase 2 local setup
+## Local setup
 
 Use Node 22.13+ and a recent HubSpot CLI. The active source directories are `src/app` and `src/cms`. From the project root, run the following commands.
 
 ```sh
+test -f proxy-server/.env || cp proxy-server/.env.example proxy-server/.env
 npm --prefix proxy-server ci
 npm --prefix proxy-server test
 npm --prefix proxy-server run plan
@@ -41,11 +79,11 @@ Check [local health](http://localhost:3000/api/health). The configured flag indi
 
 Inventory lives in `proxy-server/requests.sqlite` alongside the request journal. On first startup, the SQLite store builds three tables from `schemas/hubdb-schemas.json` and seeds each with three examples. Restarting preserves bookings and never reseeds existing tables. Times are UTC milliseconds. Example asset links use example.com. Replace them and sample pricing before taking real submissions.
 
-Run `npm --prefix proxy-server run test:live` for read-only CRM and pipeline checks. Regular tests use simulated API responses and isolated databases. The provisioning script now manages only the Contact property group and seven fields. Use `npm --prefix proxy-server run provision` only for an account that needs these definitions.
+Run `npm --prefix proxy-server run test:live` for read-only CRM and pipeline checks. Regular tests use simulated API responses and isolated databases. The provisioning script now manages only the Contact property group and thirteen fields. Use `npm --prefix proxy-server run provision` only for an account that needs these definitions.
 
-## Phase 2 CMS
+## CMS theme
 
-The Services and workshops page template uses two drag-and-drop modules. Configure API base URL in the theme editor. Both modules require the base layout's suite-api.js and suite-base.css. A HubSpot project validation does not render HubL. Preview the theme separately in a CMS environment before publishing.
+The Suite Hub template combines quote and event modules with a booking scheduler. Configure API base URL in the theme editor. All modules require the base layout's suite-api.js and suite-base.css. A HubSpot project validation does not render HubL. Preview the theme separately in a CMS environment before publishing.
 
 ## HTTP contract
 
@@ -54,7 +92,7 @@ The theme editor reads `src/cms/fields.json` as `theme.api_base_url`. HubSpot su
 - GET /api/events returns upcoming events with remaining counts. The module refreshes every 30 seconds and after submission.
 - GET /api/gated-assets lists public card fields only. Private URLs are loaded only after verification.
 - GET /api/quote-catalog returns prices in USD cents. An empty catalog uses sample rates of $350 for a CRM audit, $900 for pipeline setup and $250 for training.
-- POST /api/quote-submit accepts items such as `[{"sku":"basic","quantity":2}]` and an Idempotency-Key header of 8–128 letters, digits, underscores or hyphens. Set QUOTE_PRICES_CENTS to a JSON map such as `{"basic":1050}` and confirm DEAL_PIPELINE and DEAL_STAGE. The server calculates the amount and saves an itemized note.
+- In local compatibility mode POST /api/quote-submit accepts items such as `[{"sku":"basic","quantity":2}]` and an Idempotency-Key header of 8–128 letters, digits, underscores or hyphens. Set QUOTE_PRICES_CENTS to a JSON map such as `{"basic":1050}` and confirm DEAL_PIPELINE and DEAL_STAGE. The server calculates the amount and saves an itemized note.
 - POST /api/event-register and /api/booking-slot accept a numeric SQLite rowId as a string. One registration per email and row. Bookings accept an optional positive integer `party_size` (default 1). Group slots accept multiple parties until full.
 - GET /api/booking-slot?date=2027-01-15&service=Consultation filters available SQLite slots by UTC day and service. Both filters are optional. POST rechecks CRM calendar conflicts. Set BOOKING_OWNER_EMAIL when more than one owner exists.
 - The invitation fallback for POST /api/gate-unlock requires asset, expires (Unix seconds within 15 minutes), and proof. A trusted identity service must first verify email ownership, then sign JSON.stringify([normalizedEmail,asset,expires]) with HMAC-SHA256 and return lowercase hex. Use a random GATE_SIGNING_SECRET of at least 32 characters. A signed invitation can create a new subscriber for subscriber-level access. Higher tiers require an eligible existing Contact. Unknown required stages are denied.

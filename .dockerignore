@@ -21,3 +21,6 @@
 !proxy-server/public/admin.html
 !proxy-server/public/admin.css
 !proxy-server/public/admin.js
+!src/cms/
+!src/cms/js/
+!src/cms/js/suite-api.js

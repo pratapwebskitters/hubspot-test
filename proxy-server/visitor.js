@@ -1,3 +1,4 @@
+import { sendMail } from "./confirmation.js";
 import {
   createHmac,
   randomBytes,
@@ -40,16 +41,21 @@ function allowed(p, stage) {
       stages.indexOf(p.lifecyclestage) >= stages.indexOf(stage))
   );
 }
-function needed(p, stage) {
-  const keys =
-    stage && stage !== "subscriber" ? Object.keys(details) : ["firstname"];
+function needed(p, stage, rules) {
+  const keys = Object.keys(details).filter((k) => {
+    if (k === "firstname") return true;
+    const rule = rules?.[k + "_rule"] ?? "higher";
+    return (
+      rule === "all" || (rule === "higher" && stage && stage !== "subscriber")
+    );
+  });
   return keys.filter((k) => !p[k]?.trim());
 }
 function profile(contact) {
   const { email, firstname, company } = contact.properties;
   return { verified: true, email, firstname, company };
 }
-export function visitors(app, env, store, api, queue, send = fetch) {
+export function visitors(app, env, store, api, queue, send = fetch, policy) {
   const secret = env.SESSION_SECRET;
   const configured = secret?.length >= 32;
   const testMode = /@resend\.dev(?:>|$)/i.test(env.RESEND_FROM || "");
@@ -128,14 +134,15 @@ export function visitors(app, env, store, api, queue, send = fetch) {
       throw denied();
     return contact;
   }
-  function describe(contact) {
+  async function describe(contact) {
+    const rules = await policy("library");
     const p = contact.properties;
     return {
       ...profile(contact),
       access: store.assets().map((a) => ({
         asset: a.asset_slug,
         eligible: allowed(p, a.required_stage),
-        missing: needed(p, a.required_stage),
+        missing: needed(p, a.required_stage, rules),
       })),
     };
   }
@@ -144,7 +151,7 @@ export function visitors(app, env, store, api, queue, send = fetch) {
     if (!s?.contact)
       return res.json({ verified: false, email: s?.email, ...options });
     try {
-      res.json(describe(await current(s)));
+      res.json(await describe(await current(s)));
     } catch (e) {
       if (![403, 404].includes(e.status)) throw e;
       db.prepare("DELETE FROM visitors WHERE id=?").run(s.id);
@@ -180,25 +187,13 @@ export function visitors(app, env, store, api, queue, send = fetch) {
         expires,
       );
       try {
-        const r = await send("https://api.resend.com/emails", {
-          method: "POST",
-          redirect: "error",
-          signal: AbortSignal.timeout(12000),
-          headers: {
-            Authorization: "Bearer " + env.RESEND_API_KEY,
-            "Content-Type": "application/json",
-          },
-          body: JSON.stringify({
-            from: env.RESEND_FROM,
-            to: [email],
-            subject: "Your Pmorix sign-in code",
-            text:
-              "Your verification code is " +
-              code +
-              ". It expires in 10 minutes. If you did not request this code, ignore this email.",
-          }),
+        await sendMail(env, send, email, {
+          subject: "Your Pmorix sign-in code",
+          text:
+            "Your verification code is " +
+            code +
+            ". It expires in 10 minutes. If you did not request this code, ignore this email.",
         });
-        if (!r.ok) throw failure(503, "Email unavailable");
       } catch (e) {
         db.prepare("DELETE FROM challenges WHERE email=? AND expires=?").run(
           email,
@@ -234,13 +229,14 @@ export function visitors(app, env, store, api, queue, send = fetch) {
     db.prepare("DELETE FROM challenges WHERE email=?").run(email);
     const contact = await queue(async () => {
       const saved = await api.upsert(email, (p, exists) => ({
+        ...req.attribution,
         ...(!exists && { lifecyclestage: "subscriber" }),
         ...(!p.firstname && firstname ? { firstname } : { email }),
       }));
       return current({ email, contact: String(saved.id) });
     });
     issue(req, res, email, String(contact.id));
-    res.json(describe(contact));
+    res.json(await describe(contact));
   });
   async function unlock(req) {
     const data = gateInput.parse(req.body),
@@ -252,15 +248,17 @@ export function visitors(app, env, store, api, queue, send = fetch) {
     const url = new URL(v.resource_url);
     if (url.protocol !== "https:" || url.username || url.password)
       throw denied();
-    const missing = needed(p, v.required_stage);
+    const missing = needed(p, v.required_stage, await policy("library"));
     if (missing.some((k) => !data[k])) return { missing };
     const patch = Object.fromEntries(missing.map((k) => [k, data[k]]));
     if (
+      Object.keys(req.attribution).length ||
       missing.length ||
       !p.suite_unlocked_assets?.split(";").includes(data.asset)
     ) {
       await api.request(crm + "/contacts/" + id, "PATCH", {
         properties: {
+          ...req.attribution,
           ...patch,
           suite_unlocked_assets: append(p.suite_unlocked_assets, data.asset),
           suite_last_interaction_type: "gated_content",

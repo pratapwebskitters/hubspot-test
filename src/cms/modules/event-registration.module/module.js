@@ -1,6 +1,6 @@
 window.SuiteAPI.mount(
   ".suite-event",
-  ({ root, form, button, request, submit, message }) => {
+  ({ root, form, button, request, submit, message, setting }) => {
     const list = root.querySelector(".suite-sessions");
     let selected;
     list.addEventListener("change", (e) => {
@@ -13,36 +13,41 @@ window.SuiteAPI.mount(
       pending = true;
       try {
         const { events } = await request("events");
-        const nodes = events.map((event) => {
-          const label = document.createElement("label"),
-            radio = document.createElement("input");
-          radio.type = "radio";
-          radio.name = "rowId";
-          radio.value = event.rowId;
-          radio.required = true;
-          radio.disabled = event.status !== "open" || event.remaining < 1;
-          radio.checked = !radio.disabled && selected === radio.value;
-          const text = document.createElement("span"),
-            details = document.createElement("small"),
-            badge = document.createElement("strong");
-          text.textContent = event.event_title;
-          details.textContent =
-            new Date(event.event_date).toLocaleString(undefined, {
-              month: "short",
-              day: "numeric",
-              hour: "numeric",
-              minute: "2-digit",
-              timeZoneName: "short",
-            }) +
-            " · " +
-            event.location_or_url;
-          text.append(details);
-          badge.textContent = radio.disabled
-            ? event.status === "closed" ? "Closed" : "Full"
-            : event.remaining + " left";
-          label.append(radio, text, badge);
-          return label;
-        });
+        const slug = setting("event-slug", "");
+        const nodes = events
+          .filter((e) => !slug || e.event_slug === slug)
+          .map((event) => {
+            const label = document.createElement("label"),
+              radio = document.createElement("input");
+            radio.type = "radio";
+            radio.name = "rowId";
+            radio.value = event.rowId;
+            radio.required = true;
+            radio.disabled = event.status !== "open" || event.remaining < 1;
+            radio.checked = !radio.disabled && selected === radio.value;
+            const text = document.createElement("span"),
+              details = document.createElement("small"),
+              badge = document.createElement("strong");
+            text.textContent = event.event_title;
+            details.textContent =
+              new Date(event.event_date).toLocaleString(undefined, {
+                month: "short",
+                day: "numeric",
+                hour: "numeric",
+                minute: "2-digit",
+                timeZoneName: "short",
+              }) +
+              " · " +
+              event.location_or_url;
+            text.append(details);
+            badge.textContent = radio.disabled
+              ? event.status === "closed"
+                ? "Closed"
+                : "Full"
+              : event.remaining + " left";
+            label.append(radio, text, badge);
+            return label;
+          });
         const focused = list.contains(document.activeElement)
           ? document.activeElement.value
           : null;
@@ -55,7 +60,10 @@ window.SuiteAPI.mount(
         } else if (selected && !list.querySelector(":checked")) {
           selected = null;
           if (form.elements.email.value)
-            message("Your session is no longer available. Choose another session.", true);
+            message(
+              "Your session is no longer available. Choose another session.",
+              true,
+            );
         }
         if (focused)
           Array.from(list.querySelectorAll("input"))
@@ -73,8 +81,15 @@ window.SuiteAPI.mount(
       const choice = form.querySelector("input:checked");
       const title = choice.closest("label").querySelector("span")
         .firstChild.textContent;
-      await request("event-register", { ...data, rowId: choice.value });
-      return "You’re registered for " + title + ".";
+      const result = await request("event-register", {
+        ...data,
+        rowId: choice.value,
+      });
+      return {
+        ...result,
+        text:
+          setting("confirmation", "You’re registered for") + " " + title + ".",
+      };
     }, refresh);
     refresh();
     const timer = setInterval(() => {

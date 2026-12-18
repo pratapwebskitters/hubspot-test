@@ -19,5 +19,71 @@
     "type": "text",
     "default": "Unlock resource",
     "required": true
+  },
+  {
+    "name": "company_rule",
+    "label": "Company",
+    "type": "choice",
+    "display": "select",
+    "choices": [
+      [
+        "all",
+        "All resources"
+      ],
+      [
+        "higher",
+        "Above subscriber"
+      ],
+      [
+        "off",
+        "Do not ask"
+      ]
+    ],
+    "default": "higher",
+    "required": true
+  },
+  {
+    "name": "jobtitle_rule",
+    "label": "Job title",
+    "type": "choice",
+    "display": "select",
+    "choices": [
+      [
+        "all",
+        "All resources"
+      ],
+      [
+        "higher",
+        "Above subscriber"
+      ],
+      [
+        "off",
+        "Do not ask"
+      ]
+    ],
+    "default": "higher",
+    "required": true
+  },
+  {
+    "name": "phone_rule",
+    "label": "Phone",
+    "type": "choice",
+    "display": "select",
+    "choices": [
+      [
+        "all",
+        "All resources"
+      ],
+      [
+        "higher",
+        "Above subscriber"
+      ],
+      [
+        "off",
+        "Do not ask"
+      ]
+    ],
+    "default": "higher",
+    "required": true
   }
 ]

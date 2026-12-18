@@ -19,5 +19,117 @@
     "type": "text",
     "default": "Request a quote",
     "required": true
+  },
+  {
+    "name": "tiers",
+    "label": "Service tiers",
+    "type": "group",
+    "occurrence": {
+      "min": 1,
+      "max": 25,
+      "default": 3
+    },
+    "children": [
+      {
+        "name": "sku",
+        "label": "Unique ID",
+        "type": "text",
+        "default": "new_item",
+        "required": true
+      },
+      {
+        "name": "display_name",
+        "label": "Display name",
+        "type": "text",
+        "default": "New item",
+        "required": true
+      },
+      {
+        "name": "price_cents",
+        "label": "Price in USD cents",
+        "type": "number",
+        "default": 100,
+        "min": 0,
+        "max": 1000000000,
+        "step": 1,
+        "required": true,
+        "display": "text"
+      }
+    ],
+    "default": [
+      {
+        "sku": "crm_audit",
+        "display_name": "CRM Audit",
+        "price_cents": 35000
+      },
+      {
+        "sku": "pipeline_setup",
+        "display_name": "Pipeline setup",
+        "price_cents": 90000
+      },
+      {
+        "sku": "team_training",
+        "display_name": "Team training",
+        "price_cents": 25000
+      }
+    ]
+  },
+  {
+    "name": "addons",
+    "label": "One-time add-ons",
+    "type": "group",
+    "occurrence": {
+      "min": 0,
+      "max": 25,
+      "default": 1
+    },
+    "children": [
+      {
+        "name": "sku",
+        "label": "Unique ID",
+        "type": "text",
+        "default": "new_item",
+        "required": true
+      },
+      {
+        "name": "display_name",
+        "label": "Display name",
+        "type": "text",
+        "default": "New item",
+        "required": true
+      },
+      {
+        "name": "price_cents",
+        "label": "Price in USD cents",
+        "type": "number",
+        "default": 100,
+        "min": 0,
+        "max": 1000000000,
+        "step": 1,
+        "required": true,
+        "display": "text"
+      }
+    ],
+    "default": [
+      {
+        "sku": "follow_up",
+        "display_name": "Follow-up consultation",
+        "price_cents": 7500
+      }
+    ]
+  },
+  {
+    "name": "pipeline_id",
+    "label": "Deal pipeline ID",
+    "type": "text",
+    "default": "default",
+    "required": true
+  },
+  {
+    "name": "stage_id",
+    "label": "Deal stage ID",
+    "type": "text",
+    "default": "appointmentscheduled",
+    "required": true
   }
 ]

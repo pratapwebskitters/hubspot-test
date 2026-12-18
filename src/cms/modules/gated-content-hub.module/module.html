@@ -1,4 +1,4 @@
-<section class="suite-card suite-library" data-api="{{ theme.api_base_url|escape_attr }}">
+<section class="suite-card suite-library" data-api="{{ theme.api_base_url|escape_attr }}" data-pm-company-rule="{{ module.company_rule|tojson|escape_attr }}" data-pm-jobtitle-rule="{{ module.jobtitle_rule|tojson|escape_attr }}" data-pm-phone-rule="{{ module.phone_rule|tojson|escape_attr }}">
   <p class="suite-kicker">{{ module.eyebrow|escape_html }}</p>
   <h2>{{ module.heading|escape_html }}</h2>
   <form>

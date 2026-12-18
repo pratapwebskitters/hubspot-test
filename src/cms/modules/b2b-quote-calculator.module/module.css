@@ -24,3 +24,19 @@
     grid-template-columns: 1fr;
   }
 }
+.suite-extras {
+  margin: 0;
+  border: 1px solid var(--line);
+  border-radius: 0.8rem;
+  padding: 0.75rem 1rem;
+  min-width: 0;
+}
+.suite-extras label {
+  display: block;
+  padding: 0.35rem 0;
+  cursor: pointer;
+}
+.suite-extras legend {
+  color: var(--muted);
+  padding: 0 0.4rem;
+}

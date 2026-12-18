@@ -1,4 +1,4 @@
-<section class="suite-card suite-booking" data-api="{{ theme.api_base_url|escape_attr }}">
+<section class="suite-card suite-booking" data-api="{{ theme.api_base_url|escape_attr }}" data-pm-party-limit="{{ module.party_limit|tojson|escape_attr }}" data-pm-service-filter="{{ module.service_filter|tojson|escape_attr }}" data-pm-confirmation="{{ module.confirmation|tojson|escape_attr }}">
   <p class="suite-kicker">{{ module.eyebrow|escape_html }}</p>
   <h2>{{ module.heading|escape_html }}</h2>
   <form>

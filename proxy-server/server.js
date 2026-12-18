@@ -1,3 +1,5 @@
+import { editorPolicy } from "./module-policy.js";
+import { attribution } from "./attribution.js";
 import { visitors } from "./visitor.js";
 import { mountAdmin } from "./admin.js";
 import { openStore } from "./db/sqlite-store.js";
@@ -65,6 +67,7 @@ export function createApp(
   file = ":memory:",
   transport = fetch,
   mailTransport = fetch,
+  cmsTransport = fetch,
 ) {
   const app = express();
   if (env.RAILWAY_SERVICE_ID) app.set("trust proxy", 1);
@@ -112,21 +115,35 @@ export function createApp(
       origin: origins,
       credentials: true,
       methods: ["GET", "POST"],
-      allowedHeaders: ["Content-Type", "Idempotency-Key"],
+      allowedHeaders: [
+        "Content-Type",
+        "Idempotency-Key",
+        "X-Suite-Attribution",
+      ],
     }),
     express.json({ limit: "16kb" }),
   );
-  const visitor = visitors(app, env, store, api, queue, mailTransport);
+  const policy = editorPolicy(env, cmsTransport);
+  app.use("/api", (req, res, next) => {
+    req.attribution = attribution(req.get("X-Suite-Attribution"));
+    next();
+  });
+  const visitor = visitors(app, env, store, api, queue, mailTransport, policy);
   app.get("/api/events", (_, res) => res.json({ events: store.events() }));
   app.get("/api/gated-assets", (_, res) =>
     res.json({ assets: store.assets() }),
   );
-  app.get("/api/quote-catalog", (_, res) =>
-    res.json({ prices: quote.catalog(env) }),
-  );
+  app.get("/api/quote-catalog", async (_, res) => {
+    const settings = await policy("quote");
+    res.json(quote.publicCatalog(env, settings));
+  });
   app.get("/api/booking-slot", async (req, res) => {
     const input = booking.query.parse(req.query);
-    res.json({ slots: await schedule.list(input) });
+    const config = await policy("booking");
+    res.json({
+      slots: await schedule.list(input),
+      party_limit: config?.party_limit ?? 1000000,
+    });
   });
   for (const [route, handler] of Object.entries({
     "quote-submit": quote,
@@ -141,7 +158,9 @@ export function createApp(
       if (!env.PRIVATE_APP_ACCESS_TOKEN) throw failure(503, "Token missing");
       // Never cache a protected URL. Re-check signed identity and entitlement every time.
       if (handler === gate) {
-        const granted = await queue(() => gate.handle(input, api, env, store));
+        const granted = await queue(() =>
+          gate.handle(input, api, env, store, req.attribution),
+        );
         visitor.issue(req, res, input.email);
         return res.json(granted);
       }
@@ -156,7 +175,14 @@ export function createApp(
       ]);
       delete input.website;
       const result = await queue(() =>
-        once(id, input, (mark, hold) => {
+        once(id, input, async (mark, hold) => {
+          const settings = await policy(
+            handler === booking
+              ? "booking"
+              : handler === event
+                ? "event"
+                : "quote",
+          );
           const tracked = client(
             env.PRIVATE_APP_ACCESS_TOKEN,
             async (url, options) => {
@@ -180,7 +206,11 @@ export function createApp(
             },
           );
           return handler
-            .handle(input, tracked, env, store, hold)
+            .handle(input, tracked, env, store, hold, {
+              settings,
+              mailTransport,
+              attribution: req.attribution,
+            })
             .finally(() => {
               if (handler === booking) schedule.clear();
             });

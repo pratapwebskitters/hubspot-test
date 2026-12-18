@@ -19,5 +19,29 @@
     "type": "text",
     "default": "Book this time",
     "required": true
+  },
+  {
+    "name": "party_limit",
+    "label": "Maximum attendees per reservation",
+    "type": "number",
+    "default": 20,
+    "min": 1,
+    "max": 1000000,
+    "step": 1,
+    "required": true,
+    "display": "text"
+  },
+  {
+    "name": "service_filter",
+    "label": "Service name (blank for all)",
+    "type": "text",
+    "default": ""
+  },
+  {
+    "name": "confirmation",
+    "label": "Booking confirmation",
+    "type": "text",
+    "default": "Booked",
+    "required": true
   }
 ]

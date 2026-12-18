@@ -30,7 +30,8 @@ test(
     await t.test("suite properties", async () => {
       const { results } = await api.request("/crm/v3/properties/contacts");
       assert.ok(
-        results.filter((p) => p.groupName === "cms_suite_activity").length >= 7,
+        results.filter((p) => p.groupName === "cms_suite_activity").length >=
+          13,
       );
     });
   },

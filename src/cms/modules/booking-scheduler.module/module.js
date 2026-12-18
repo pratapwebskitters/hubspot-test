@@ -1,6 +1,6 @@
 window.SuiteAPI.mount(
   ".suite-booking",
-  ({ root, form, button, request, message, submit }) => {
+  ({ root, form, button, request, message, submit, setting }) => {
     const { service, day, party_size } = form.elements;
     const times = root.querySelector(".booking-times");
     const dateLabel = new Intl.DateTimeFormat(undefined, {
@@ -14,7 +14,8 @@ window.SuiteAPI.mount(
       minute: "2-digit",
       timeZoneName: "short",
     });
-    let slots = [],
+    let limit = setting("party-limit", 1000000),
+      slots = [],
       pending = false,
       loaded = false;
     function options(select, labels) {
@@ -33,7 +34,7 @@ window.SuiteAPI.mount(
         (s) => s.rowId === times.querySelector(":checked")?.value,
       );
       party_size.disabled = !slot;
-      party_size.max = slot?.remaining ?? 1;
+      party_size.max = Math.min(limit, slot?.remaining ?? 1);
     }
     function render() {
       const previous = times.querySelector(":checked")?.value;
@@ -92,9 +93,14 @@ window.SuiteAPI.mount(
       pending = true;
       try {
         const result = await request("booking-slot");
-        slots = result.slots.filter(
-          (s) => s.remaining > 0 && s.start > Date.now(),
+        const filter = setting("service-filter", "");
+        limit = Math.min(
+          setting("party-limit", 1000000),
+          result.party_limit ?? 1000000,
         );
+        slots = result.slots
+          .filter((s) => !filter || s.service_name === filter)
+          .filter((s) => s.remaining > 0 && s.start > Date.now());
         if (!loaded || JSON.stringify(slots) !== loaded) {
           loaded = JSON.stringify(slots);
           const old = times.querySelector(":checked")?.value;
@@ -131,17 +137,20 @@ window.SuiteAPI.mount(
           party_size: party_size.valueAsNumber,
         });
         const start = new Date(result.start);
-        return (
-          "Booked " +
-          chosen.service_name +
-          " for " +
-          dateLabel.format(start) +
-          " at " +
-          timeLabel.format(start) +
-          " · Party of " +
-          result.party_size +
-          "."
-        );
+        return {
+          ...result,
+          text:
+            setting("confirmation", "Booked") +
+            " " +
+            chosen.service_name +
+            " for " +
+            dateLabel.format(start) +
+            " at " +
+            timeLabel.format(start) +
+            " · Party of " +
+            result.party_size +
+            ".",
+        };
       },
       async () => {
         const input = times.querySelector(":checked");

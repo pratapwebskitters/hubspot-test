@@ -1,3 +1,5 @@
+import { confirm } from "./confirmation.js";
+import { noteAttribution } from "./attribution.js";
 import { z } from "zod";
 import { form, rowId } from "./common.js";
 import { failure, crm } from "../src/app/functions/lib/hubspot-client.js";
@@ -130,7 +132,10 @@ export async function handle(
   env,
   store,
   hold,
+  { attribution, settings, mailTransport },
 ) {
+  if (settings && party_size > settings.party_limit)
+    throw failure(400, "Group limit exceeded");
   const v = store.slot(rowId);
   if (!v || v.current_bookings + party_size > v.max_bookings)
     throw failure(409, "Slot unavailable");
@@ -146,6 +151,7 @@ export async function handle(
   hold(store.reserve("suite_booking_slots", rowId, party_size));
   const start = new Date(slot.start).toISOString();
   const contact = await api.upsert(email, {
+    ...attribution,
     suite_last_interaction_type: "booking",
     suite_next_booking_datetime: start,
     suite_booking_service: v.service_name,
@@ -157,7 +163,8 @@ export async function handle(
       hs_meeting_start_time: start,
       hs_meeting_end_time: new Date(slot.end).toISOString(),
       hs_meeting_title: v.service_name,
-      hs_meeting_body: "Attendees: " + party_size,
+      hs_meeting_body:
+        "Attendees: " + party_size + noteAttribution(attribution),
       hubspot_owner_id: slot.owner,
     },
     contact.id,
@@ -172,11 +179,24 @@ export async function handle(
     "notes",
     {
       hs_timestamp: new Date().toISOString(),
-      hs_note_body: `Booked ${service} for ${start} (${v.duration_mins} minutes). Slot #${rowId}. Attendees: ${party_size}.`,
+      hs_note_body:
+        `Booked ${service} for ${start} (${v.duration_mins} minutes). Slot #${rowId}. Attendees: ${party_size}.` +
+        noteAttribution(attribution),
       hubspot_owner_id: slot.owner,
     },
     contact.id,
     202,
   );
-  return { booked: true, start, party_size };
+  return {
+    booked: true,
+    start,
+    party_size,
+    ...(await confirm(env, mailTransport, email, "booking", {
+      id: rowId,
+      start: slot.start,
+      title: v.service_name,
+      minutes: v.duration_mins,
+      description: "Attendees: " + party_size,
+    })),
+  };
 }

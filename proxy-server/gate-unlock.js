@@ -22,6 +22,7 @@ export async function handle(
   api,
   env,
   store,
+  attribution = {},
 ) {
   const secret = env.GATE_SIGNING_SECRET;
   if (!secret || secret.length < 32)
@@ -64,12 +65,16 @@ export async function handle(
   else if (v.required_stage && v.required_stage !== "subscriber") throw deny;
   const url = new URL(v.resource_url);
   if (url.protocol !== "https:" || url.username || url.password) throw deny;
-  if (!contact?.properties.suite_unlocked_assets?.split(";").includes(asset)) {
+  if (
+    Object.keys(attribution).length ||
+    !contact?.properties.suite_unlocked_assets?.split(";").includes(asset)
+  ) {
     const saved = await api.upsert(email, (p, existing) => {
       if (existing) verify(p);
       else if (contact) throw deny;
       return {
         ...(!existing && { lifecyclestage: "subscriber" }),
+        ...attribution,
         suite_last_interaction_type: "gated_content",
         suite_unlocked_assets: append(p.suite_unlocked_assets, asset),
       };

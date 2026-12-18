@@ -4,6 +4,14 @@ import { client } from "../src/app/functions/lib/hubspot-client.js";
 const groupName = "cms_suite_activity";
 const properties = "/crm/v3/properties/contacts";
 const fields = [
+  ...[
+    "utm_source",
+    "utm_medium",
+    "utm_campaign",
+    "utm_term",
+    "utm_content",
+    "referrer",
+  ].map((k) => [k, "Session " + k.replace("utm_", "UTM "), "string", "text"]),
   ["last_interaction_type", "Last interaction type", "enumeration", "select"],
   ["quote_estimate", "Quote estimate", "number", "number"],
   ["quote_summary", "Quote summary", "string", "textarea"],

@@ -10,6 +10,7 @@ COPY proxy-server/public/ ./proxy-server/public/
 COPY proxy-server/db/sqlite-store.js ./proxy-server/db/
 
 FROM base AS checks
+COPY src/cms/js/suite-api.js ./src/cms/js/
 COPY scripts/provision-hubdb-and-crm.js ./scripts/
 COPY proxy-server/test/suite.test.js ./proxy-server/test/
 RUN npm --prefix proxy-server test && touch /tmp/verified

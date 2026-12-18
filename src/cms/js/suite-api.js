@@ -1,5 +1,36 @@
 (() => {
   if (window.SuiteAPI) return;
+  function firstTouch() {
+    const key = "pmorix.firstTouch.v1";
+    try {
+      const saved = sessionStorage.getItem(key);
+      if (saved) return JSON.parse(saved);
+    } catch {}
+    const params = new URLSearchParams(location.search),
+      data = {};
+    for (const name of [
+      "utm_source",
+      "utm_medium",
+      "utm_campaign",
+      "utm_term",
+      "utm_content",
+    ]) {
+      const value = params.get(name)?.trim();
+      if (value) data[name] = value.slice(0, 120);
+    }
+    try {
+      const ref = new URL(document.referrer);
+      if (["http:", "https:"].includes(ref.protocol))
+        data.referrer = (ref.origin + ref.pathname).slice(0, 512);
+    } catch {}
+    try {
+      sessionStorage.setItem(key, JSON.stringify(data));
+    } catch {}
+    return data;
+  }
+  const campaign = {
+    "X-Suite-Attribution": encodeURIComponent(JSON.stringify(firstTouch())),
+  };
   const profiles = new Map();
   function mount(selector, setup) {
     const init = () =>
@@ -22,12 +53,17 @@
                   method: "POST",
                   credentials: "include",
                   headers: {
+                    ...campaign,
                     "Content-Type": "application/json",
                     ...(key ? { "Idempotency-Key": key } : {}),
                   },
                   body: JSON.stringify(data),
                 }
-              : { cache: "no-store", credentials: "include" },
+              : {
+                  headers: campaign,
+                  cache: "no-store",
+                  credentials: "include",
+                },
           );
           if (!response.ok)
             throw Object.assign(new Error("Request failed"), {
@@ -69,6 +105,36 @@
           (document.querySelector(".suite-intro") || root).append(box);
         }
         profile.then(welcome);
+        let file;
+        function release() {
+          if (file) URL.revokeObjectURL(file);
+          file = null;
+        }
+        window.addEventListener("pagehide", release);
+        function showConfirmation({ text, ics, confirmation }) {
+          message(text);
+          release();
+          if (!ics) return;
+          file = URL.createObjectURL(
+            new Blob([ics], { type: "text/calendar;charset=utf-8" }),
+          );
+          const link = document.createElement("a");
+          link.href = file;
+          link.download = "pmorix.ics";
+          link.textContent = "Add to calendar (.ics)";
+          status.append(document.createElement("br"), link);
+          if (confirmation === "failed")
+            status.append(
+              " Email delivery failed. Your reservation is confirmed.",
+            );
+        }
+        const setting = (name, fallback) => {
+          try {
+            return JSON.parse(root.getAttribute("data-pm-" + name)) ?? fallback;
+          } catch {
+            return fallback;
+          }
+        };
         const submit = (send, refresh) =>
           form.addEventListener("submit", async (e) => {
             e.preventDefault();
@@ -79,7 +145,8 @@
             message("Sending…");
             try {
               const text = await send({ email, website });
-              message(text);
+              if (typeof text === "string") message(text);
+              else showConfirmation(text);
               form.elements.email.value = email;
               request("session/profile")
                 .then((p) => {
@@ -117,6 +184,7 @@
           submit,
           profile,
           welcome,
+          setting,
         });
       });
     if (document.readyState === "loading")

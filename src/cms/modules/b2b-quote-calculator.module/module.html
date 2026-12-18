@@ -1,4 +1,4 @@
-<section class="suite-card suite-quote" data-api="{{ theme.api_base_url|escape_attr }}">
+<section class="suite-card suite-quote" data-api="{{ theme.api_base_url|escape_attr }}" data-pm-tiers="{{ module.tiers|tojson|escape_attr }}" data-pm-addons="{{ module.addons|tojson|escape_attr }}" data-pm-pipeline-id="{{ module.pipeline_id|tojson|escape_attr }}" data-pm-stage-id="{{ module.stage_id|tojson|escape_attr }}">
   <p class="suite-kicker">{{ module.eyebrow|escape_html }}</p>
   <h2>{{ module.heading|escape_html }}</h2>
   <form>
@@ -6,6 +6,7 @@
       <label>Service<select name="service" required><option value="">Loading services…</option></select></label>
       <label>Quantity<input type="number" name="quantity" min="1" max="1000" step="1" value="1" required></label>
     </div>
+    <fieldset class="suite-extras" hidden><legend>Optional add-ons · charged once</legend></fieldset>
     <div class="suite-price">Estimated total <output aria-live="polite">—</output></div>
     <label>Work email<input type="email" name="email" maxlength="254" autocomplete="email" placeholder="you@company.com" required></label>
     <label class="suite-trap" aria-hidden="true">Website<input name="website" tabindex="-1" autocomplete="off"></label>

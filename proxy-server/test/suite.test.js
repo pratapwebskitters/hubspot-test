@@ -176,7 +176,7 @@ test("CRM-only provisioning never requests HubDB", async () => {
     false,
     () => {},
   );
-  assert.equal(created.length, 8);
+  assert.equal(created.length, 14);
   assert.equal(created[0], "cms_suite_activity");
 });
 
@@ -568,7 +568,13 @@ test("a public reservation prevents stale admin resets and deletes", async (t) =
   );
 });
 
-async function phaseFive(t, transport, mail, overrides = {}) {
+async function phaseFive(
+  t,
+  transport,
+  mail = async () => json({}),
+  overrides = {},
+  cms,
+) {
   const app = createApp(
     {
       SESSION_SECRET: "s".repeat(64),
@@ -580,6 +586,7 @@ async function phaseFive(t, transport, mail, overrides = {}) {
     ":memory:",
     transport,
     mail,
+    cms,
   );
   const server = app.listen(0, "127.0.0.1");
   await once(server, "listening");
@@ -587,12 +594,13 @@ async function phaseFive(t, transport, mail, overrides = {}) {
     server.close();
     app.locals.store.close();
   });
-  const request = (route, input, cookie = "") =>
+  const request = (route, input, cookie = "", headers = {}) =>
     fetch("http://127.0.0.1:" + server.address().port + "/api/" + route, {
       method: input ? "POST" : "GET",
       headers: {
         origin: "http://localhost:5173",
         cookie,
+        ...headers,
         "Content-Type": "application/json",
       },
       body: JSON.stringify(input),
@@ -845,4 +853,275 @@ test("owner-only test mode rejects other addresses before contacting Resend", as
   assert.equal(sent, 0);
   assert.equal((await request("session/start", { email })).status, 200);
   assert.equal(sent, 1);
+});
+
+import { runInNewContext } from "node:vm";
+import { readFileSync } from "node:fs";
+import { calendar } from "../confirmation.js";
+import { attribution } from "../attribution.js";
+import { parsePolicy } from "../module-policy.js";
+
+const cmsOrigin = { SUITE_CMS_ORIGIN: "https://example.org" };
+const cmsHTML = `<section class="suite-quote"
+ data-pm-tiers='[{"sku":"premium","price_cents":12345,"display_name":"Plus &amp; Pro"}]'
+ data-pm-addons='[{"sku":"extra","price_cents":555,"display_name":"Support"}]'
+ data-pm-pipeline-id='"marketing"' data-pm-stage-id='"review"'></section>
+ <section class="suite-event" data-pm-duration-minutes="90"></section>
+ <section class="suite-booking" data-pm-party-limit="2"></section>
+ <section class="suite-library" data-pm-company-rule='"all"' data-pm-phone-rule='"off"' data-pm-jobtitle-rule='"higher"'></section>`;
+const source = async () => new Response(cmsHTML);
+const tags = {
+  utm_source: "news",
+  utm_medium: "email",
+  utm_campaign: "<launch>",
+  utm_content: "hero",
+  utm_term: "quote",
+  referrer: "https://example.org/page",
+};
+const campaign = {
+  "X-Suite-Attribution": encodeURIComponent(JSON.stringify(tags)),
+};
+
+test("published tier catalog rejects injected prices, stale prices, unknown IDs, extra tiers and duplicate add-ons", async (t) => {
+  const writes = [];
+  const { request } = await phaseFive(
+    t,
+    async (url, o) => {
+      if (url.endsWith("/search")) return json({ results: [] });
+      writes.push(JSON.parse(o.body).properties);
+      return json({ id: "7" });
+    },
+    undefined,
+    cmsOrigin,
+    source,
+  );
+  const { revision, tiers } = await (await request("quote-catalog")).json();
+  assert.equal(tiers[0].display_name, "Plus & Pro");
+  const tier = { sku: "premium", quantity: 2 },
+    addon = { sku: "extra", quantity: 1 };
+  const quote = (body) =>
+    request(
+      "quote-submit",
+      { email, items: [tier, addon], revision, ...body },
+      "",
+      { ...campaign, "Idempotency-Key": "testCatalog" },
+    );
+  for (const items of [
+    [{ ...tier, price_cents: 0 }],
+    [{ ...tier, sku: "unknown" }],
+    [addon],
+    [tier, tier],
+    [tier, addon, addon],
+    [tier, { ...addon, quantity: 2 }],
+  ])
+    assert.equal((await quote({ items })).status, 400);
+  assert.equal((await quote({ stage_id: "closedwon" })).status, 400);
+  assert.equal((await quote({ revision: "0".repeat(64) })).status, 409);
+  assert.equal(writes.length, 0);
+  assert.equal((await (await quote({})).json()).amount, "252.45");
+  assert.equal(writes[0].suite_utm_source, "news");
+  assert.equal(writes[1].pipeline, "marketing");
+  assert.equal(writes[1].dealstage, "review");
+  assert.match(writes[2].hs_note_body, /utm_campaign: &lt;launch&gt;/);
+  assert.throws(() => parsePolicy(cmsHTML + cmsHTML, "quote"));
+  assert.throws(() =>
+    parsePolicy(cmsHTML.replace('"extra"', '"premium"'), "quote"),
+  );
+});
+test("CMS first-touch attribution persists across pages and attaches to GET and POST", async () => {
+  const script = readFileSync(
+    new URL("../../src/cms/js/suite-api.js", import.meta.url),
+    "utf8",
+  );
+  const saved = new Map(),
+    headers = [];
+  async function visit(search, referrer) {
+    const root = {
+      dataset: { api: "https://example.org/api" },
+      querySelector: () => ({
+        querySelector: () => ({}),
+        elements: { email: { value: "" } },
+      }),
+    };
+    const window = { addEventListener() {} };
+    runInNewContext(script, {
+      window,
+      URL,
+      URLSearchParams,
+      location: { search },
+      document: { referrer, querySelectorAll: () => [root] },
+      sessionStorage: {
+        getItem: (k) => saved.get(k),
+        setItem: (k, v) => saved.set(k, v),
+      },
+      fetch: async (_, o) => {
+        headers.push(o.headers);
+        return json({});
+      },
+    });
+    let request;
+    window.SuiteAPI.mount("section", (args) => {
+      request = args.request;
+    });
+    await request("events");
+    await request("event-register", {});
+  }
+  await visit(
+    "?" + new URLSearchParams({ ...tags, referrer: "ignored" }),
+    tags.referrer + "?secret=removed#fragment",
+  );
+  await visit("?utm_source=late", "https://different.example.com");
+  assert.equal(headers.length, 6);
+  for (const h of headers)
+    assert.deepEqual(
+      JSON.parse(decodeURIComponent(h["X-Suite-Attribution"])),
+      tags,
+    );
+  assert.throws(() =>
+    attribution(encodeURIComponent('{"lifecyclestage":"customer"}')),
+  );
+});
+test("calendar files use UTC, CRLF, escaped text and UTF-8 folds", () => {
+  const ics = calendar({
+    title: "🎯".repeat(48) + ",Test;demo\nEND:VEVENT",
+    start: Date.UTC(2027, 0, 1, 23, 45),
+    minutes: 45,
+    location: "Main, Hall",
+    description: "Training",
+    uid: "test",
+  });
+  assert.ok(ics.endsWith("END:VCALENDAR\r\n"));
+  assert.match(ics, /DTSTART:20270101T234500Z\r\nDTEND:20270102T003000Z/);
+  assert.equal(ics.split("\r\nEND:VEVENT").length, 2);
+  assert.ok(
+    ics.replaceAll("\r\n ", "").includes("\\,Test\\;demo\\nEND:VEVENT"),
+  );
+  assert.ok(ics.split("\r\n").every((s) => Buffer.byteLength(s) <= 75));
+});
+test("event and group booking return identical ICS attachments on replay, enforce editor limit and record campaign", async (t) => {
+  const emails = [],
+    writes = [];
+  const { request, store } = await phaseFive(
+    t,
+    async (url, o) => {
+      if (url.includes("/owners/"))
+        return json({ results: [{ id: "7", email }] });
+      if (url.endsWith("/search")) return json({ results: [] });
+      writes.push(JSON.parse(o.body).properties);
+      return json({ id: "98" });
+    },
+    async (_, o) => {
+      emails.push(JSON.parse(o.body));
+      return json({});
+    },
+    cmsOrigin,
+    source,
+  );
+  store.db.exec("UPDATE suite_booking_slots SET max_bookings=5 WHERE id=1");
+  const post = (route, extra) =>
+    request(
+      route,
+      {
+        email,
+        rowId: "1",
+        ...(route === "booking-slot" && { party_size: 2 }),
+        ...extra,
+      },
+      "",
+      campaign,
+    );
+  assert.equal((await post("booking-slot", { party_size: 3 })).status, 400);
+  for (const route of ["event-register", "booking-slot"]) {
+    const result = await (await post(route)).json();
+    assert.equal(result.confirmation, "accepted");
+    assert.equal((await (await post(route)).json()).ics, result.ics);
+    assert.equal(
+      Buffer.from(emails.at(-1).attachments[0].content, "base64").toString(),
+      result.ics,
+    );
+    if (route === "event-register")
+      assert.match(result.ics, /DTEND:\d{8}T113000Z/);
+  }
+  assert.equal(emails.length, 2);
+  assert.ok(
+    writes.every(
+      (p) =>
+        p.suite_utm_source === "news" ||
+        /utm_source: news/.test(p.hs_meeting_body || p.hs_note_body),
+    ),
+  );
+});
+test("mail failure retains the seat and offers a calendar download", async (t) => {
+  const { request, store } = await phaseFive(
+    t,
+    async (url) =>
+      json(url.endsWith("search") ? { results: [] } : { id: "12" }),
+    async () => new Response("", { status: 503 }),
+  );
+  const result = await (
+    await request("event-register", { email, rowId: "1" })
+  ).json();
+  assert.equal(result.confirmation, "failed");
+  assert.match(result.ics, /BEGIN:VEVENT/);
+  assert.equal(store.events()[0].remaining, 7);
+});
+test("published profile rules apply on read and on unlock without overriding lifecycle restrictions", async (t) => {
+  let code;
+  const record = {
+    id: "25",
+    properties: { email, firstname: "Jo", lifecyclestage: "subscriber" },
+  };
+  const { request } = await phaseFive(
+    t,
+    async (url, o) => {
+      if (url.endsWith("/search")) return json({ results: [record] });
+      if (o.method === "PATCH")
+        Object.assign(record.properties, JSON.parse(o.body).properties);
+      return json(record);
+    },
+    async (_, o) => {
+      code = JSON.parse(o.body).text.match(/\d{6}/)[0];
+      return json({});
+    },
+    cmsOrigin,
+    source,
+  );
+  await request("session/start", { email });
+  const result = await request("session/verify", { email, code });
+  const cookie = result.headers.get("set-cookie").split(";")[0];
+  const access = (await result.json()).access;
+  assert.deepEqual(
+    access.find((a) => a.asset === "automation-preview").missing,
+    ["company"],
+  );
+  assert.deepEqual(access.find((a) => a.asset === "pipeline-guide").missing, [
+    "company",
+    "jobtitle",
+  ]);
+  const body = { email, asset: "automation-preview" };
+  assert.deepEqual(await (await request("gate-unlock", body, cookie)).json(), {
+    missing: ["company"],
+  });
+  assert.equal(
+    (
+      await request(
+        "gate-unlock",
+        { ...body, company: "Example" },
+        cookie,
+        campaign,
+      )
+    ).status,
+    200,
+  );
+  assert.equal(record.properties.suite_utm_campaign, tags.utm_campaign);
+  assert.equal(
+    (
+      await request(
+        "gate-unlock",
+        { email, asset: "pipeline-guide", jobtitle: "Sales" },
+        cookie,
+      )
+    ).status,
+    403,
+  );
 });
