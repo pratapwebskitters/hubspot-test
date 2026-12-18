@@ -17,3 +17,7 @@
 !src/app/functions/
 !src/app/functions/lib/
 !src/app/functions/lib/hubspot-client.js
+!proxy-server/public/
+!proxy-server/public/admin.html
+!proxy-server/public/admin.css
+!proxy-server/public/admin.js

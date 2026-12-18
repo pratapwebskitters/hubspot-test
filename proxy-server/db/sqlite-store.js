@@ -248,6 +248,7 @@ export function openStore(file = ":memory:", owner = "") {
   }
   return {
     db,
+    transaction,
     events,
     slots,
     assets,

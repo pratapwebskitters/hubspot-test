@@ -419,3 +419,151 @@ test("real resource URLs stay private until Contact verification and CRM update 
   });
   assert.deepEqual(await res.json(), { url });
 });
+
+async function adminFixture(t, key = "k".repeat(64)) {
+  const app = createApp({ ADMIN_API_KEY: key }, ":memory:", () =>
+    assert.fail("No CRM writes"),
+  );
+  const server = app.listen(0, "127.0.0.1");
+  await once(server, "listening");
+  t.after(() => {
+    server.close();
+    app.locals.store.close();
+  });
+  const root = "http://127.0.0.1:" + server.address().port;
+  return {
+    root,
+    store: app.locals.store,
+    request: (path, method = "GET", data, extra = {}) =>
+      fetch(root + "/api/admin/" + path, {
+        method,
+        headers: {
+          "x-admin-key": key,
+          "Content-Type": "application/json",
+          ...extra,
+        },
+        body: JSON.stringify(data),
+      }),
+  };
+}
+test("admin fails closed and keeps private data out of the shell and CMS", async (t) => {
+  const disabled = await adminFixture(t, "");
+  assert.equal((await disabled.request("events")).status, 503);
+  const { root, request } = await adminFixture(t);
+  const shell = await fetch(root + "/admin");
+  assert.equal(shell.status, 200);
+  assert.match(
+    shell.headers.get("content-security-policy"),
+    /frame-ancestors 'none'/,
+  );
+  assert.doesNotMatch(await shell.text(), /kkkkkkkk|example.com\/resources/);
+  for (const path of ["events", "booking-slots", "gated-assets"]) {
+    for (const method of ["GET", "POST", "PUT", "DELETE"]) {
+      const res = await fetch(root + "/api/admin/" + path, {
+        method,
+        headers: method === "GET" ? {} : { "x-admin-key": "wrong" },
+      });
+      assert.equal(res.status, 401);
+      assert.equal(res.headers.get("cache-control"), "no-store");
+    }
+  }
+  const privateData = await request("gated-assets");
+  assert.equal(privateData.headers.get("access-control-allow-origin"), null);
+  assert.match(await privateData.text(), /resource_url/);
+  assert.doesNotMatch(
+    await (await fetch(root + "/api/gated-assets")).text(),
+    /resource_url/,
+  );
+});
+const future = Date.now() + 86400000;
+for (const [path, record, change] of [
+  [
+    "events",
+    {
+      event_slug: "lab",
+      event_title: "Lab",
+      event_date: future,
+      location_or_url: "Online",
+      max_capacity: 5,
+      seats_booked: 4,
+    },
+    { seats_booked: 0 },
+  ],
+  [
+    "booking-slots",
+    {
+      slot_code: "course",
+      service_name: "Class",
+      slot_start: future,
+      duration_mins: 45,
+      current_bookings: 1,
+    },
+    { current_bookings: 0 },
+  ],
+  [
+    "gated-assets",
+    {
+      asset_slug: "guide",
+      title: "Guide",
+      summary: "Learn",
+      resource_url: "https://example.org/doc",
+      category: "whitepaper",
+      required_stage: "lead",
+    },
+    { title: "Edited" },
+  ],
+]) {
+  test("admin CRUD and stale update protection: " + path, async (t) => {
+    const { request } = await adminFixture(t);
+    const created = await request(path, "POST", record);
+    assert.equal(created.status, 201);
+    const { id, revision } = await created.json();
+    assert.equal((await request(path, "POST", record)).status, 409);
+    const pre = { "If-Match": '"' + revision + '"' };
+    const updated = await request(path + "/" + id, "PUT", change, pre);
+    assert.equal(updated.status, 200);
+    const saved = await updated.json();
+    for (const k in change) assert.equal(saved[k], change[k]);
+    assert.equal(
+      (await request(path + "/" + id, "DELETE", undefined, pre)).status,
+      409,
+    );
+    assert.deepEqual(await (await request(path + "/" + id)).json(), saved);
+    assert.equal((await request(path, "DELETE", { id })).status, 200);
+    assert.equal((await request(path + "/" + id)).status, 404);
+    const next = await (await request(path, "POST", record)).json();
+    assert.ok(next.id > id);
+  });
+}
+test("admin rejects unsafe links, invalid capacities, unknown fields and stages", async (t) => {
+  const { request } = await adminFixture(t);
+  for (const [path, data] of [
+    ["events", { max_capacity: 1 }],
+    ["events", { status: "junk" }],
+    ["booking-slots", { current_bookings: -1 }],
+    ["booking-slots", { owner_email: "bad" }],
+    ["gated-assets", { resource_url: "javascript:alert(1)" }],
+    ["gated-assets", { required_stage: "all" }],
+    ["events", { unexpected: 1 }],
+  ]) {
+    assert.equal((await request(path, "PUT", { id: 1, ...data })).status, 400);
+  }
+});
+test("a public reservation prevents stale admin resets and deletes", async (t) => {
+  const { store, request } = await adminFixture(t);
+  const old = await (await request("events/1")).json();
+  store.reserve("suite_events", 1);
+  const headers = { "If-Match": '"' + old.revision + '"' };
+  assert.equal(
+    (await request("events/1", "PUT", { seats_booked: 0 }, headers)).status,
+    409,
+  );
+  assert.equal(
+    (await request("events/1", "DELETE", undefined, headers)).status,
+    409,
+  );
+  assert.equal(
+    (await (await request("events/1")).json()).seats_booked,
+    old.seats_booked + 1,
+  );
+});

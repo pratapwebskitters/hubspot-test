@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <meta name="robots" content="noindex,nofollow" />
+    <title>Inventory · Pmorix</title>
+    <link rel="stylesheet" href="/admin/admin.css" />
+    <script defer src="/admin/admin.js"></script>
+  </head>
+  <body>
+    <header>
+      <div>
+        <b><span>◆</span> Pmorix</b> Inventory manager
+        <button id="logout" hidden>Sign out</button>
+      </div>
+    </header>
+    <main>
+      <form id="login">
+        <small>PRIVATE WORKSPACE</small>
+        <h1>Manage inventory</h1>
+        <p>
+          Enter your admin key to access events, booking slots and gated
+          resources.
+        </p>
+        <label
+          >Admin key<input
+            id="key"
+            type="password"
+            autocomplete="current-password"
+            required
+            autofocus
+        /></label>
+        <button class="primary">Sign in →</button>
+        <p role="alert" id="error"></p>
+      </form>
+      <section id="panel" hidden>
+        <nav aria-label="Inventory type"></nav>
+        <div class="bar">
+          <h1 id="heading"></h1>
+          <button id="add" class="primary"></button>
+        </div>
+        <div class="bar">
+          <input
+            type="search"
+            placeholder="Search inventory"
+            aria-label="Search inventory"
+            id="search"
+          /><button id="refresh">Refresh</button>
+        </div>
+        <p role="status" id="status"></p>
+        <div id="list"></div>
+      </section>
+    </main>
+    <dialog>
+      <form id="editor">
+        <h2></h2>
+        <div id="fields"></div>
+        <p id="hint"></p>
+        <p role="alert" id="warning"></p>
+        <footer>
+          <button type="button" id="cancel">Cancel</button
+          ><button class="primary" id="save">Save changes</button>
+        </footer>
+      </form>
+    </dialog>
+  </body>
+</html>

@@ -1,3 +1,4 @@
+import { mountAdmin } from "./admin.js";
 import { openStore } from "./db/sqlite-store.js";
 import { createHash } from "node:crypto";
 import { fileURLToPath } from "node:url";
@@ -76,6 +77,7 @@ export function createApp(
   const queue = serial();
   const api = client(env.PRIVATE_APP_ACCESS_TOKEN, transport);
   app.disable("x-powered-by");
+  mountAdmin(app, env, store, queue);
   app.get("/api/health", (_, res) => {
     store.db.prepare("SELECT id FROM suite_events LIMIT 1").get();
     res.set("Cache-Control", "no-store").json({

@@ -8,7 +8,7 @@ export const schema = z.strictObject({
   expires: z.int(),
   proof: z.string().regex(/^[a-f0-9]{64}$/),
 });
-const stages = [
+export const stages = [
   "subscriber",
   "lead",
   "marketingqualifiedlead",

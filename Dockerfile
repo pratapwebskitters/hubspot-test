@@ -6,6 +6,7 @@ RUN npm ci --prefix proxy-server --omit=dev --ignore-scripts --no-audit --no-fun
 COPY schemas/hubdb-schemas.json ./schemas/
 COPY src/app/functions/lib/hubspot-client.js ./src/app/functions/lib/
 COPY proxy-server/*.js ./proxy-server/
+COPY proxy-server/public/ ./proxy-server/public/
 COPY proxy-server/db/sqlite-store.js ./proxy-server/db/
 
 FROM base AS checks

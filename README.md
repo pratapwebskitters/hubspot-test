@@ -76,3 +76,19 @@ The three placeholder links serve demo text files after verification. Replace th
 Add **CMS customer journey** to the middle column of the desired Contact and Deal record layouts in HubSpot. On Deals the card lists associated Contacts five at a time. Booking timestamps on the card use UTC.
 
 HubSpot requires the package in `src/app/cards`. The `src/app/extensions` symlink points there. Run `npm ci --prefix src/app/cards` and `npm test --prefix src/app/cards` to type-check and test the card. Run `npm test --prefix proxy-server` for isolated API and SQLite tests and `npm --prefix proxy-server run test:live` for read-only HubSpot checks.
+
+## Inventory administration
+
+Open [the Railway dashboard](https://pmorix-api-production.up.railway.app/admin) or [local admin](http://localhost:3000/admin). The sign-in screen is public. Inventory and every change require the separate `ADMIN_API_KEY`. The dashboard stores it in this tab's sessionStorage. Use **Sign out** when finished. Only share this key with trusted administrators who may view private resource links and change or delete records.
+
+Set a unique random 32-byte key (64 hex characters) in `proxy-server/.env` and in Railway → pmorix-api → Variables → ADMIN_API_KEY. For a new installation generate it with a password manager. Restart the proxy and deploy the variable changes. Missing or short keys disable admin access. Never put this key in HubSpot, GitHub, URLs or client source. Rotate it in both locations if disclosed. On macOS, copy the existing local key from the repository root without printing it:
+
+```sh
+node --env-file=proxy-server/.env -e 'process.stdout.write(process.env.ADMIN_API_KEY)' | pbcopy
+```
+
+Dates use your browser's local time and are stored as UTC milliseconds. Reset changes only the SQLite count. It does not cancel HubSpot meetings, clear existing registrations, or permit duplicate submissions. Check pending CRM writes before reducing a count. For a new occurrence create a new record. Deleting a row removes it from inventory while retaining CRM history. Use a fresh asset slug for different content because signed codes identify assets by slug.
+
+### API
+
+Send `x-admin-key` with every request and use JSON for writes. The three collections are `/api/admin/events`, `/api/admin/booking-slots` and `/api/admin/gated-assets`. GET lists all rows, including inactive or past items. POST creates a row using the column names in [the inventory schema](schemas/hubdb-schemas.json). Use GET, PUT (changed fields only) or DELETE with `/<id>` appended. PUT and DELETE also accept an ID in the JSON body or query string on the collection route. Send the latest row's revision in a quoted `If-Match` header to reject stale edits with HTTP 409. The dashboard does this automatically. For example, PUT `{"seats_booked":0}` to an event or `{"current_bookings":0}` to a slot to reset it.
